@@ -99,7 +99,7 @@ const BOX_COST = 950;
 
 // ── weapons ──────────────────────────────────────────────────────
 // You start with two pistols and a knife. Everything else comes out of
-// the mystery box upstairs.
+// the supply crate upstairs.
 const WEAPONS = [
   {
     // What you start a night with. Deliberately unremarkable: it is the thing
@@ -146,7 +146,7 @@ const WEAPONS = [
     // Built, not bought. A wall of moving air that shreds whatever is close
     // and nothing that is not, and it has to be let go of before it cooks.
     id: "jetgun",
-    name: "Jet Gun",
+    name: "Wind Cannon",
     damage: 260,
     headMult: 1,
     rpm: 0.06,
@@ -189,7 +189,7 @@ const WEAPONS = [
   // ── wonder weapons ──
   {
     id: "raygun",
-    name: "Ray Gun",
+    name: "Arc Pistol",
     damage: 40,
     headMult: 1,
     rpm: 0.18,
@@ -209,7 +209,7 @@ const WEAPONS = [
     // The best gun in the game: a three round burst that kills anything
     // outright until wave 15, after which it merely hits very hard.
     id: "raygun2",
-    name: "Ray Gun Mk 2",
+    name: "Arc Repeater",
     damage: 460,
     headMult: 1.5,
     rpm: 0.42,
@@ -235,7 +235,7 @@ const WEAPONS = [
    */
   {
     id: "mtar",
-    name: "MTAR",
+    name: "Kestrel",
     damage: 25,
     headMult: 2,
     rpm: 0.07,
@@ -252,7 +252,7 @@ const WEAPONS = [
   },
   {
     id: "type25",
-    name: "Type-25",
+    name: "Type Nine",
     damage: 20,
     headMult: 2,
     rpm: 0.064,
@@ -269,7 +269,7 @@ const WEAPONS = [
   },
   {
     id: "m27",
-    name: "M27",
+    name: "Warden",
     damage: 22,
     headMult: 2,
     rpm: 0.08,
@@ -286,7 +286,7 @@ const WEAPONS = [
   },
   {
     id: "scarh",
-    name: "SCAR-H",
+    name: "Ridgeback",
     damage: 26,
     headMult: 2,
     rpm: 0.096,
@@ -303,7 +303,7 @@ const WEAPONS = [
   },
   {
     id: "swat556",
-    name: "SWAT-556",
+    name: "Triplet",
     damage: 21,
     headMult: 2.2,
     rpm: 0.05,
@@ -322,7 +322,7 @@ const WEAPONS = [
   },
   {
     id: "faldsw",
-    name: "FAL DSW",
+    name: "Marksman DS",
     damage: 40,
     headMult: 2.4,
     rpm: 0.4286,
@@ -339,7 +339,7 @@ const WEAPONS = [
   },
   {
     id: "smr",
-    name: "SMR",
+    name: "Longshot",
     damage: 50,
     headMult: 2.6,
     rpm: 0.2667,
@@ -356,7 +356,7 @@ const WEAPONS = [
   },
   {
     id: "msmc",
-    name: "MSMC",
+    name: "Hornet",
     damage: 25,
     headMult: 1.8,
     rpm: 0.0667,
@@ -373,7 +373,7 @@ const WEAPONS = [
   },
   {
     id: "mp7",
-    name: "MP7",
+    name: "Whipcrack",
     damage: 17,
     headMult: 1.8,
     rpm: 0.0574,
@@ -390,7 +390,7 @@ const WEAPONS = [
   },
   {
     id: "pdw57",
-    name: "PDW-57",
+    name: "Drumfire",
     damage: 20,
     headMult: 1.8,
     rpm: 0.075,
@@ -407,7 +407,7 @@ const WEAPONS = [
   },
   {
     id: "skorpion",
-    name: "Skorpion EVO",
+    name: "Sting",
     damage: 22,
     headMult: 1.8,
     rpm: 0.064,
@@ -424,7 +424,7 @@ const WEAPONS = [
   },
   {
     id: "chicom",
-    name: "Chicom CQB",
+    name: "Trident",
     damage: 24,
     headMult: 1.8,
     rpm: 0.0429,
@@ -443,7 +443,7 @@ const WEAPONS = [
   },
   {
     id: "vectork10",
-    name: "Vector K10",
+    name: "Sawtooth",
     damage: 21,
     headMult: 1.8,
     rpm: 0.05,
@@ -460,7 +460,7 @@ const WEAPONS = [
   },
   {
     id: "peacekeeper",
-    name: "Peacekeeper",
+    name: "Crossbreed",
     damage: 20,
     headMult: 2,
     rpm: 0.1,
@@ -477,7 +477,7 @@ const WEAPONS = [
   },
   {
     id: "lsat",
-    name: "LSAT",
+    name: "Anvil",
     damage: 24,
     headMult: 2,
     rpm: 0.0828,
@@ -494,7 +494,7 @@ const WEAPONS = [
   },
   {
     id: "qbb",
-    name: "QBB LSW",
+    name: "Quickstep",
     damage: 21,
     headMult: 2,
     rpm: 0.075,
@@ -511,7 +511,7 @@ const WEAPONS = [
   },
   {
     id: "hamr",
-    name: "HAMR",
+    name: "Hammerhead",
     damage: 26,
     headMult: 2,
     rpm: 0.0667,
@@ -528,7 +528,7 @@ const WEAPONS = [
   },
   {
     id: "mk48",
-    name: "Mk48",
+    name: "Sledge",
     damage: 32,
     headMult: 2,
     rpm: 0.096,
@@ -545,7 +545,7 @@ const WEAPONS = [
   },
   {
     id: "r870",
-    name: "R870 MCS",
+    name: "Breacher",
     damage: 20,
     headMult: 2,
     rpm: 1,
@@ -562,7 +562,7 @@ const WEAPONS = [
   },
   {
     id: "s12",
-    name: "S12",
+    name: "Autoshell",
     damage: 13,
     headMult: 2,
     rpm: 0.25,
@@ -579,7 +579,7 @@ const WEAPONS = [
   },
   {
     id: "m1216",
-    name: "M1216",
+    name: "Roundhouse",
     damage: 12,
     headMult: 2,
     rpm: 0.2,
@@ -598,7 +598,7 @@ const WEAPONS = [
   },
   {
     id: "krm262",
-    name: "KRM-262",
+    name: "Twinbore",
     damage: 26,
     headMult: 2,
     rpm: 1.0909,
@@ -615,7 +615,7 @@ const WEAPONS = [
   },
   {
     id: "olympia",
-    name: "Olympia",
+    name: "Sidebyside",
     damage: 24,
     headMult: 2,
     rpm: 0.6667,
@@ -632,7 +632,7 @@ const WEAPONS = [
   },
   {
     id: "stakeout",
-    name: "Stakeout",
+    name: "Trenchgun",
     damage: 30,
     headMult: 2,
     rpm: 0.8,
@@ -649,7 +649,7 @@ const WEAPONS = [
   },
   {
     id: "dsr50",
-    name: "DSR-50",
+    name: "Longrifle",
     damage: 150,
     headMult: 2,
     rpm: 1.3333,
@@ -666,7 +666,7 @@ const WEAPONS = [
   },
   {
     id: "ballista",
-    name: "Ballista",
+    name: "Hushed",
     damage: 140,
     headMult: 2,
     rpm: 1.0909,
@@ -683,7 +683,7 @@ const WEAPONS = [
   },
   {
     id: "xpr50",
-    name: "XPR-50",
+    name: "Marksman X",
     damage: 60,
     headMult: 2.4,
     rpm: 0.3333,
@@ -700,7 +700,7 @@ const WEAPONS = [
   },
   {
     id: "fiveseven",
-    name: "Five-Seven",
+    name: "Sidearm F",
     damage: 25,
     headMult: 2.4,
     rpm: 0.1,
@@ -717,7 +717,7 @@ const WEAPONS = [
   },
   {
     id: "tac45",
-    name: "TAC-45",
+    name: "Heavy .45",
     damage: 42,
     headMult: 2.6,
     rpm: 0.16,
@@ -734,7 +734,7 @@ const WEAPONS = [
   },
   {
     id: "b23r",
-    name: "B23R",
+    name: "Burstfire",
     damage: 22,
     headMult: 2.4,
     rpm: 0.06,
@@ -751,7 +751,7 @@ const WEAPONS = [
   },
   {
     id: "kap40",
-    name: "KAP-40",
+    name: "Spitfire",
     damage: 15,
     headMult: 2,
     rpm: 0.05,
@@ -768,7 +768,7 @@ const WEAPONS = [
   },
   {
     id: "executioner",
-    name: "Executioner",
+    name: "Handcannon",
     damage: 18,
     headMult: 2,
     rpm: 0.2,
@@ -788,7 +788,7 @@ const WEAPONS = [
 const weaponById = (id) => WEAPONS.find((w) => w.id === id) ?? WEAPONS[0];
 
 /*
- * What the mystery box can hand you — never a pistol, never the knife.
+ * What the supply crate can hand you — never a pistol, never the knife.
  * Repeats are the weighting: the Mark 2 appears once, so it is rare.
  */
 /* ── aiming down the sights ──────────────────────────────────── */
@@ -850,7 +850,7 @@ function startingSlots() {
 
 /*
  * A slot holds an id, its ammo, and — once it has been through the
- * Pack-a-Punch — an `up` object of upgraded stats. Everything that wants to
+ * The Upgrader — an `up` object of upgraded stats. Everything that wants to
  * know what a gun does asks here rather than looking the id up itself, so an
  * upgraded gun behaves like the upgrade everywhere at once.
  */
@@ -1792,7 +1792,7 @@ function house(x, z, seed = 1, boxSink = null, markSink = null) {
     // The rise is divided so the last step finishes exactly level with the
     // floor above, and the last tread overlaps the slab edge so there is no
     // gap to drop through.
-    // the mystery box waits upstairs, on the intact half of the floor
+    // the supply crate waits upstairs, on the intact half of the floor
     if (boxSink) {
       boxSink.push({ x: x - side * HW * 0.45, y: FLOOR + 0.35, z: z - HD * 0.15 });
     }
@@ -1801,8 +1801,8 @@ function house(x, z, seed = 1, boxSink = null, markSink = null) {
     const runStart = HD - 1.2;
 
     if (markSink) {
-      // Speed Cola stands open in the living room — the one you can always get
-      // to. Double Tap is boarded into the far corner of the dining room.
+      // Quickhands stands open in the living room — the one you can always get
+      // to. Heavy Rounds is boarded into the far corner of the dining room.
       markSink.push({ kind: "perk", id: "speed", x: x - HW * 0.58, z: z + HD * 0.62 });
       markSink.push({
         kind: "booth-perk", id: "dtap", cost: 750, r: 2.6,
@@ -2246,7 +2246,7 @@ const MAPS = [
      * the next building along.
      */
     id: "buried",
-    name: "Buried Town",
+    name: "Deepwell",
     blurb:
       "A Western mining town that the ground swallowed. One street, a church, a graveyard, and the mine it was built for.",
     half: 92,
@@ -2648,13 +2648,13 @@ const MAPS = [
   },
   {
     /*
-     * Nuketown. Two houses facing each other across a road, and that is the
+     * Backlot. Two houses facing each other across a road, and that is the
      * whole map — you can walk it end to end in fifteen seconds, which is why
      * it plays the way it does. Multiplayer only: there is nowhere to run to,
      * so a horde would simply corner you.
      */
     id: "nuketown",
-    name: "Nuketown",
+    name: "Backlot",
     mp: true,
     blurb: "Two houses, one road, and nowhere to hide. Small and fast.",
     half: 34,
@@ -2713,12 +2713,12 @@ const MAPS = [
   },
   {
     /*
-     * Slums. A packed neighbourhood: small concrete houses shoulder to
+     * Barrio. A packed neighbourhood: small concrete houses shoulder to
      * shoulder, alleys between them barely wide enough to pass, and one open
      * square in the middle that everything funnels into.
      */
     id: "slums",
-    name: "Slums",
+    name: "Barrio",
     mp: true,
     blurb: "Narrow alleys, packed houses, and one open square everything funnels into.",
     half: 46,
@@ -2762,12 +2762,12 @@ const MAPS = [
   },
   {
     /*
-     * Standoff. A small border town: a road through the middle, a garage at
+     * Border. A small border town: a road through the middle, a garage at
      * one end, shops down both sides, and enough open ground between them
      * that crossing it is a decision.
      */
     id: "standoff",
-    name: "Standoff",
+    name: "Border",
     mp: true,
     blurb: "A rural border town. A road through the middle and open ground you have to cross.",
     half: 50,
@@ -2809,12 +2809,12 @@ const MAPS = [
   },
   {
     /*
-     * Hijacked. A yacht: long and narrow, so the fight is always front to
+     * Sea Change. A yacht: long and narrow, so the fight is always front to
      * back. Rooms and a corridor down the middle, open deck at both ends, and
      * water all round it that you cannot leave by.
      */
     id: "hijacked",
-    name: "Hijacked",
+    name: "Sea Change",
     mp: true,
     blurb: "A luxury yacht. Long, narrow, and the fight is always front to back.",
     half: 40,
@@ -2875,7 +2875,7 @@ const MAPS = [
   },
   {
     id: "raid",
-    name: "Raid",
+    name: "Hillcrest",
     mp: true,
     blurb: "A Hollywood mansion. A courtyard in the middle, a pool, and rooms all round it.",
     half: 46,
@@ -2909,7 +2909,7 @@ const MAPS = [
   },
   {
     id: "express",
-    name: "Express",
+    name: "Terminus",
     mp: true,
     blurb: "A high-speed train station. Long platforms, glass, and a train through the middle.",
     half: 52,
@@ -2962,7 +2962,7 @@ const MAPS = [
   },
   {
     id: "plaza",
-    name: "Plaza",
+    name: "Lagoon",
     mp: true,
     blurb: "A resort. Glass buildings, walkways, and a pool in the middle of it.",
     half: 48,
@@ -2992,7 +2992,7 @@ const MAPS = [
   },
   {
     id: "yemen",
-    name: "Yemen",
+    name: "Old Quarter",
     mp: true,
     blurb: "A hillside town. Rooftops above alleys, and long drops between the levels.",
     half: 50,
@@ -3029,7 +3029,7 @@ const MAPS = [
   },
   {
     id: "turbine",
-    name: "Turbine",
+    name: "Generator",
     mp: true,
     blurb: "A desert wind farm. Enormous turbines, and not much between them.",
     half: 56,
@@ -3068,7 +3068,7 @@ const MAPS = [
   },
   {
     id: "cargo",
-    name: "Cargo",
+    name: "Dockside",
     mp: true,
     blurb: "A shipping port. Containers stacked into corridors, and cranes over them.",
     half: 50,
@@ -3121,7 +3121,7 @@ const MAPS = [
   },
   {
     id: "aftermath",
-    name: "Aftermath",
+    name: "Ashfall",
     mp: true,
     blurb: "A city knocked down. The rubble is the map — what fell became the way through.",
     half: 54,
@@ -3156,7 +3156,7 @@ const MAPS = [
   },
   {
     id: "overflow",
-    name: "Overflow",
+    name: "Highwater",
     mp: true,
     blurb: "A flooded city. Water where the streets were, and the buildings are the dry ground.",
     half: 52,
@@ -3188,7 +3188,7 @@ const MAPS = [
   },
   {
     id: "drone",
-    name: "Drone",
+    name: "Canopy",
     mp: true,
     blurb: "Jungle outside, a facility inside. The two never look like the same place.",
     half: 50,
@@ -3216,7 +3216,7 @@ const MAPS = [
   },
   {
     id: "meltdown",
-    name: "Meltdown",
+    name: "Coolant",
     mp: true,
     blurb: "A power station. Cooling towers, pipework, and platforms above the floor.",
     half: 52,
@@ -3263,7 +3263,7 @@ const MAPS = [
   },
   {
     id: "downhill",
-    name: "Downhill",
+    name: "Whiteout",
     mp: true,
     blurb: "A ski resort. Snow, lodges, and a slope that decides which way a fight goes.",
     half: 54,
@@ -3293,7 +3293,7 @@ const MAPS = [
   },
   {
     id: "hydro",
-    name: "Hydro",
+    name: "Spillway",
     mp: true,
     blurb: "A dam. Concrete on a scale that makes everything on it feel small.",
     half: 54,
@@ -3326,7 +3326,7 @@ const MAPS = [
   },
   {
     id: "mirage",
-    name: "Mirage",
+    name: "Duneshadow",
     mp: true,
     blurb: "A resort the desert is taking back. Half the rooms are full of sand.",
     half: 50,
@@ -3357,7 +3357,7 @@ const MAPS = [
   },
   {
     id: "magma",
-    name: "Magma",
+    name: "Cinderfall",
     lava: magmaLava,
     mp: true,
     blurb: "A town under a volcano. Lava through the streets, and it burns.",
@@ -3390,7 +3390,7 @@ const MAPS = [
 /*
  * The two sides do not share maps. A zombies map needs somewhere to run a
  * horde in circles; a multiplayer map wants to be small enough to find people
- * in. Nuketown would corner you in a wave and the Bus route would be an empty
+ * in. Backlot would corner you in a wave and the Bus route would be an empty
  * field with two players in it.
  */
 const ZOMBIE_MAPS = MAPS.filter((m) => !m.mp);
@@ -3616,7 +3616,7 @@ function buildMap(def) {
     });
   }
 
-  // ── mystery boxes ──
+  // ── supply crates ──
   mysteryBoxes.length = 0;
   // a free-for-all has no points, so nothing in it can be bought
   for (const b of game.dm ? [] : def.boxes ?? []) {
@@ -3845,7 +3845,7 @@ const viewmodels = Object.fromEntries(
  * Three.js lights the scene in one pass: every light is worked out for every
  * lit pixel, so cost is lights × pixels whether the light reaches that pixel
  * or not. The city had ten braziers, four perk machines, the box, the
- * Pack-a-Punch, the bank, two benches, a socket and three glowing parts all
+ * The Upgrader, the bank, two benches, a socket and three glowing parts all
  * carrying one each — better than twenty, and a shader recompile every time
  * the count changed.
  *
@@ -4283,10 +4283,10 @@ function spawnZombie(wave) {
 /* ── perk machines ───────────────────────────────────────────── */
 
 const PERKS_FOR_SALE = [
-  { id: "jugg",   name: "Juggernaut", cost: 2500, colour: 0xd64545, desc: "Double health" },
-  { id: "speed",  name: "Speed Cola", cost: 2000, colour: 0x4aa3ff, desc: "Reload twice as fast" },
-  { id: "dtap",   name: "Double Tap", cost: 2000, colour: 0xffc94a, desc: "Double damage" },
-  { id: "stamin", name: "Stamin-Up", cost: 2000, colour: 0x5fd77a, desc: "Move half again as fast" },
+  { id: "jugg",   name: "Ironhide", cost: 2500, colour: 0xd64545, desc: "Double health" },
+  { id: "speed",  name: "Quickhands", cost: 2000, colour: 0x4aa3ff, desc: "Reload twice as fast" },
+  { id: "dtap",   name: "Heavy Rounds", cost: 2000, colour: 0xffc94a, desc: "Double damage" },
+  { id: "stamin", name: "Longlegs", cost: 2000, colour: 0x5fd77a, desc: "Move half again as fast" },
 ];
 
 const perkMachines = [];
@@ -4308,7 +4308,7 @@ const wallBuys = [];
 const WALL_GUN = "olympia"; // the double barrel, hung inside the house
 const WALL_GUN_COST = 500;
 
-/* ── the Pack-a-Punch, and the bank ──────────────────────────── */
+/* ── the The Upgrader, and the bank ──────────────────────────── */
 
 const packMachines = [];
 const bankTellers = [];
@@ -4536,11 +4536,11 @@ function buyWallGun(wb) {
 
 /*
  * Parts lie about the map. Carry them to a workbench and it assembles
- * whatever you have a full set for. The Turbine is the one that matters
+ * whatever you have a full set for. The Generator is the one that matters
  * first: nothing in this town has power until it is running.
  */
 const BUILDABLES = [
-  { id: "turbine", name: "Turbine", parts: 3, blurb: "Powers the Pack-a-Punch" },
+  { id: "turbine", name: "Generator", parts: 3, blurb: "Powers the The Upgrader" },
 ];
 const buildableById = (id) => BUILDABLES.find((b) => b.id === id);
 
@@ -4559,7 +4559,7 @@ function carriedLine() {
     const n = carried[b.id] ?? 0;
     if (n > 0 && !built.has(b.id)) bits.push(`${b.name} ${n}/${b.parts}`);
   }
-  if (built.has("turbine") && !quest.powered) bits.push("Turbine in hand");
+  if (built.has("turbine") && !quest.powered) bits.push("Generator in hand");
   return bits.join(" · ");
 }
 
@@ -4651,7 +4651,7 @@ function addTurbineSocket(x, z, y = 0) {
 function placeTurbine(socket) {
   if (!built.has("turbine")) {
     sfx.dryFire();
-    toast("BUILD THE TURBINE FIRST");
+    toast("BUILD THE GENERATOR FIRST");
     return;
   }
   if (quest.powered) return;
@@ -4674,7 +4674,7 @@ function placeTurbine(socket) {
 
   sfx.unlock();
   banner("POWER ON", 2200);
-  toast("THE PACK-A-PUNCH IS LIVE");
+  toast("THE THE UPGRADER IS LIVE");
 }
 
 /*
@@ -4684,9 +4684,9 @@ function placeTurbine(socket) {
  * puts his shoulder through anything boarded up.
  */
 const LEROY_COST = 2000;
-const leroy = { alive: false, group: null, x: 0, z: 0, y: 0, swingCd: 0, cell: null };
+const prisoner = { alive: false, group: null, x: 0, z: 0, y: 0, swingCd: 0, cell: null };
 
-function addLeroyCell(x, z, y = 0) {
+function addPrisonerCell(x, z, y = 0) {
   const bars = new THREE.Mesh(UNIT_BOX, new THREE.MeshLambertMaterial({ color: 0x5a5f66 }));
   bars.scale.set(3.4, 3, 0.3);
   bars.position.set(x, y + 1.5, z + 1.6);
@@ -4702,28 +4702,28 @@ function addLeroyCell(x, z, y = 0) {
   him.group.position.set(x, y, z);
   scene.add(him.group);
 
-  leroy.cell = { x, z, y, bars, group: him.group, model: him };
-  leroy.model = him;
-  leroy.alive = false;
+  prisoner.cell = { x, z, y, bars, group: him.group, model: him };
+  prisoner.model = him;
+  prisoner.alive = false;
   obstacles.push({ x, z: z + 1.6, hw: 1.7, hd: 0.2, bottom: y, top: y + 3, cos: 1, sin: 0 });
 }
 
-function freeLeroy() {
-  if (leroy.alive || !leroy.cell) return;
+function freePrisoner() {
+  if (prisoner.alive || !prisoner.cell) return;
   if (game.points < LEROY_COST) {
     sfx.dryFire();
     toast(`NEED ${LEROY_COST - game.points} MORE POINTS`);
     return;
   }
   game.points -= LEROY_COST;
-  leroy.alive = true;
-  leroy.group = leroy.cell.group;
-  leroy.x = leroy.cell.x;
-  leroy.z = leroy.cell.z;
-  leroy.y = leroy.cell.y;
+  prisoner.alive = true;
+  prisoner.group = prisoner.cell.group;
+  prisoner.x = prisoner.cell.x;
+  prisoner.z = prisoner.cell.z;
+  prisoner.y = prisoner.cell.y;
 
-  mapGroup.remove(leroy.cell.bars);
-  const i = obstacles.findIndex((o) => o.x === leroy.cell.x && o.z === leroy.cell.z + 1.6);
+  mapGroup.remove(prisoner.cell.bars);
+  const i = obstacles.findIndex((o) => o.x === prisoner.cell.x && o.z === prisoner.cell.z + 1.6);
   if (i !== -1) obstacles.splice(i, 1);
   buildGrid();
 
@@ -4733,9 +4733,9 @@ function freeLeroy() {
   syncHud();
 }
 
-function updateLeroy(dt) {
-  if (!leroy.alive || !leroy.group) return;
-  const g = leroy.group;
+function updatePrisoner(dt) {
+  if (!prisoner.alive || !prisoner.group) return;
+  const g = prisoner.group;
   const dx = player.pos.x - g.position.x;
   const dz = player.pos.z - g.position.z;
   const d = Math.hypot(dx, dz);
@@ -4745,27 +4745,27 @@ function updateLeroy(dt) {
     const k = (dt * 3.6) / d;
     g.position.x += dx * k;
     g.position.z += dz * k;
-    pushOut(g.position, 1.1, leroy.y);
+    pushOut(g.position, 1.1, prisoner.y);
   }
   g.rotation.y = Math.atan2(dx, dz);
-  g.position.y = leroy.y + Math.abs(Math.sin(game.time * 4)) * 0.09;
+  g.position.y = prisoner.y + Math.abs(Math.sin(game.time * 4)) * 0.09;
 
   // a man's stride, not a shamble — legs only swing while he is actually going
-  if (leroy.model) {
+  if (prisoner.model) {
     const swing = d > 4 ? Math.sin(game.time * 6) * 0.6 : 0;
-    leroy.model.legL.rotation.x = swing;
-    leroy.model.legR.rotation.x = -swing;
+    prisoner.model.legL.rotation.x = swing;
+    prisoner.model.legR.rotation.x = -swing;
   }
-  leroy.x = g.position.x;
-  leroy.z = g.position.z;
+  prisoner.x = g.position.x;
+  prisoner.z = g.position.z;
 
   // anything within arm's reach gets taken apart
-  leroy.swingCd -= dt;
-  if (leroy.swingCd <= 0) {
+  prisoner.swingCd -= dt;
+  if (prisoner.swingCd <= 0) {
     for (const z of [...zombies]) {
       if (z.dying > 0) continue;
       if (z.group.position.distanceTo(g.position) > 4.5) continue;
-      leroy.swingCd = 0.8;
+      prisoner.swingCd = 0.8;
       spatter(z.group.position, new THREE.Vector3(0, 1, 0), 12);
       sfx.flesh();
       killZombie(z);
@@ -5250,12 +5250,12 @@ const STREAK_PER_KILL = 100;
 const SCORESTREAKS = [
   { id: "uav", name: "UAV", cost: 425, blurb: "Everyone on the minimap for 30 seconds." },
   { id: "hunter", name: "Hunter Killer", cost: 525, blurb: "A drone that finds someone and goes into them." },
-  { id: "package", name: "Care Package", cost: 550, blurb: "A crate. Whatever is in it is yours." },
+  { id: "package", name: "Supply Drop", cost: 550, blurb: "A crate. Whatever is in it is yours." },
   { id: "counteruav", name: "Counter UAV", cost: 575, blurb: "Nobody else has a map for 30 seconds." },
   { id: "guardian", name: "Guardian", cost: 650, blurb: "A cone of sound that slows and hurts whatever stands in it." },
   { id: "warmachine", name: "War Machine", cost: 900, blurb: "Six grenades, in your hands, for twenty seconds." },
   { id: "sentry", name: "Sentry Gun", cost: 975, blurb: "A turret that holds a doorway until its ammunition runs out." },
-  { id: "warthog", name: "Warthog", cost: 1000, blurb: "Two strafing runs across the middle of the map." },
+  { id: "warthog", name: "Strafing Run", cost: 1000, blurb: "Two strafing runs across the middle of the map." },
 ];
 const streakById = (id) => SCORESTREAKS.find((x) => x.id === id);
 
@@ -5406,12 +5406,12 @@ function useStreak() {
   } else if (id === "warthog") {
     streaks.runsLeft = 2;
     streaks.runAt = game.time + 1.5;
-    banner("WARTHOG INBOUND", 2000);
+    banner("STRAFING RUN INBOUND", 2000);
   } else if (id === "package") {
     // whatever is in it is one of the others, free
     const gift = pick(chosenStreaks.filter((x) => x !== "package")) ?? "uav";
     streaks.earned.push(gift);
-    banner("CARE PACKAGE", 1800);
+    banner("SUPPLY DROP", 1800);
     toast(`IT IS A ${streakById(gift).name.toUpperCase()} — G AGAIN`);
   } else if (id === "sentry") {
     placeSentry();
@@ -5653,10 +5653,10 @@ function addPerkMachine(perk, x, z, y = 0) {
 /*
  * Where each one lives.
  *
- *   Speed Cola and Double Tap  — inside the house, in different rooms
- *   Juggernaut                 — a corner of the map, walled in, drawn fresh
+ *   Quickhands and Heavy Rounds  — inside the house, in different rooms
+ *   Ironhide                 — a corner of the map, walled in, drawn fresh
  *                                each game so you cannot learn the way
- *   Stamin-Up                  — out among the trees, somewhere different
+ *   Longlegs                  — out among the trees, somewhere different
  *                                every time
  */
 function placePerkMachines() {
@@ -5671,9 +5671,9 @@ function placePerkMachines() {
   built.clear();
   for (const k of Object.keys(carried)) delete carried[k];
   Object.assign(quest, { powered: false, vaultOpen: false, won: false });
-  leroy.alive = false;
-  leroy.cell = null;
-  leroy.group = null;
+  prisoner.alive = false;
+  prisoner.cell = null;
+  prisoner.group = null;
   if (game.dm) return; // a free-for-all has no points and no perks
 
   const perk = (id) => PERKS_FOR_SALE.find((p) => p.id === id);
@@ -5697,14 +5697,14 @@ function placePerkMachines() {
     if (m.kind === "wallbuy") addWallBuy(m.x, m.z, WALL_GUN, WALL_GUN_COST);
   }
 
-  // ── Juggernaut, in one of the four corners, behind a thousand points ──
+  // ── Ironhide, in one of the four corners, behind a thousand points ──
   const corner = (Math.random() * 4) | 0;
   const ca = Math.PI / 4 + (corner * Math.PI) / 2;
   const [jx, jz] = clearSpot(ca, HALF * 0.78, HALF * 0.55); // a corner, and it stays one
   addPerkMachine(perk("jugg"), jx, jz);
   booth(jx, jz, 0, 1000, 4.2, ca + Math.PI); // the way in faces the middle
 
-  // ── Stamin-Up, loose in the woods ──
+  // ── Longlegs, loose in the woods ──
   const sa = Math.random() * Math.PI * 2;
   const [sx, sz] = clearSpot(sa, HALF * 0.62, HALF * 0.4); // out in the trees, not by the house
   addPerkMachine(perk("stamin"), sx, sz);
@@ -5720,7 +5720,7 @@ function placePerkMachines() {
 function placeTownWorks() {
   const spoke = (a, r) => clearSpot(a, HALF * r);
 
-  // the Pack-a-Punch, and the socket the turbine goes in beside it
+  // the The Upgrader, and the socket the turbine goes in beside it
   const [px, pz] = spoke(2.1, 0.4);
   addPackMachine(px, pz);
   const [tx, tz] = clearNear(px + 4, pz, 1.2, 5);
@@ -5746,7 +5746,7 @@ function placeTownWorks() {
    */
   if (game.mapId === "buried") {
     const [lx, lz] = spoke(-2.4, 0.5);
-    addLeroyCell(lx, lz);
+    addPrisonerCell(lx, lz);
   }
 
   for (const [i, def] of BUILDABLES.entries()) scatterParts(def, 9001 + i * 137);
@@ -5760,7 +5760,7 @@ function placeTownWorks() {
  * The walls run half a thickness past the corners on purpose. Butted exactly
  * to the corner they leave a slot the width of the boards, and a slot that
  * size is a doorway to anything with a radius under half a metre. That is how
- * you were getting to Juggernaut without paying.
+ * you were getting to Ironhide without paying.
  */
 function booth(x, z, y, cost, R, facing, h = 2.8) {
   const T = 0.45; // half the thickness of a wall
@@ -6197,7 +6197,7 @@ function explode(pos, radius, dmg) {
 
   /*
    * Everything in the blast, on both sides. Bots were missed out entirely, so
-   * a rocket, a grenade launcher, a ray gun, a thrown grenade and a Warthog
+   * a rocket, a grenade launcher, a ray gun, a thrown grenade and a Strafing Run
    * run all went straight through them — every explosive in the game did
    * nothing in a free-for-all.
    */
@@ -6264,7 +6264,7 @@ function updateProjectiles(dt) {
   }
 }
 
-/* ── mystery box ─────────────────────────────────────────────── */
+/* ── supply crate ─────────────────────────────────────────────── */
 
 let nearBox = null;
 
@@ -6298,15 +6298,15 @@ function thingInReach() {
   for (const s of turbineSockets) {
     if (!s.live) consider({ kind: "socket", socket: s }, s.x, s.z, s.y, 3.2);
   }
-  if (leroy.cell && !leroy.alive) {
-    consider({ kind: "leroy" }, leroy.cell.x, leroy.cell.z + 1.6, leroy.cell.y, 3.4);
+  if (prisoner.cell && !prisoner.alive) {
+    consider({ kind: "prisoner" }, prisoner.cell.x, prisoner.cell.z + 1.6, prisoner.cell.y, 3.4);
   }
   return best;
 }
 
 /** What the prompt says, and what F does, for everything you can walk up to. */
 function describeThing(t) {
-  if (t.kind === "box") return { cost: BOX_COST, line: `MYSTERY BOX — ${BOX_COST} POINTS` };
+  if (t.kind === "box") return { cost: BOX_COST, line: `SUPPLY CRATE — ${BOX_COST} POINTS` };
   if (t.kind === "perk") {
     const p = t.machine.perk;
     return hasPerk(p.id)
@@ -6320,10 +6320,10 @@ function describeThing(t) {
     return { cost, line: `${t.wall.name.toUpperCase()} — ${cost} POINTS${held ? " · AMMO" : ""}` };
   }
   if (t.kind === "pack") {
-    if (!quest.powered) return { cost: 0, owned: true, line: "PACK-A-PUNCH — NO POWER" };
+    if (!quest.powered) return { cost: 0, owned: true, line: "THE UPGRADER — NO POWER" };
     const packed = !!curSlot().up;
     const cost = packed ? PAP_REFILL : PAP_COST;
-    return { cost, line: `PACK-A-PUNCH — ${cost} POINTS${packed ? " · AMMO" : ""}` };
+    return { cost, line: `THE UPGRADER — ${cost} POINTS${packed ? " · AMMO" : ""}` };
   }
   if (t.kind === "bank") {
     return {
@@ -6340,10 +6340,10 @@ function describeThing(t) {
   }
   if (t.kind === "socket") {
     return built.has("turbine")
-      ? { cost: 0, line: "SET THE TURBINE DOWN" }
-      : { cost: 0, owned: true, line: "TURBINE SOCKET — NOTHING TO PUT IN IT" };
+      ? { cost: 0, line: "SET THE GENERATOR DOWN" }
+      : { cost: 0, owned: true, line: "GENERATOR SOCKET — NOTHING TO PUT IN IT" };
   }
-  if (t.kind === "leroy") return { cost: LEROY_COST, line: `PAY OFF THE LOCK — ${LEROY_COST} POINTS` };
+  if (t.kind === "prisoner") return { cost: LEROY_COST, line: `PAY OFF THE LOCK — ${LEROY_COST} POINTS` };
   return { cost: 0, line: "" };
 }
 
@@ -6355,7 +6355,7 @@ function actOnThing(t) {
   if (t.kind === "bank") return useBank(false); // F puts money in; C takes it out
   if (t.kind === "bench") return buildAtBench();
   if (t.kind === "socket") return placeTurbine(t.socket);
-  if (t.kind === "leroy") return freeLeroy();
+  if (t.kind === "prisoner") return freePrisoner();
   return null;
 }
 
@@ -6674,7 +6674,7 @@ function drawMinimap() {
     const boss = ZOMBIE_TYPES[z.kind]?.boss;
     dot(z.group.position.x, z.group.position.z, boss ? "#ff9d3b" : "#ff4a4a", boss ? 4 : 2.6);
   }
-  if (leroy.alive) dot(leroy.x, leroy.z, "#6fd3ff", 4);
+  if (prisoner.alive) dot(prisoner.x, prisoner.z, "#6fd3ff", 4);
   // a UAV is the only thing that puts the other side on your map
   if (game.dm && uavUp()) {
     for (const b of bots) {
@@ -7442,7 +7442,7 @@ function animate() {
       updateFog(dt);
       updateGhosts(dt);
       updateParts(dt);
-      updateLeroy(dt);
+      updatePrisoner(dt);
       if (turbineSockets[0]?.spin) turbineSockets[0].spin.rotation.y += dt * 9;
     }
     hudAcc += dt;
@@ -8446,7 +8446,7 @@ function resetGame() {
    * Stand on the map, not in it.
    *
    * The start point is an x and a z, and y was always zero — fine on a map
-   * whose ground is the ground, wrong on one with a raised floor. On Hijacked
+   * whose ground is the ground, wrong on one with a raised floor. On Sea Change
    * the deck is a solid slab a unit thick, so spawning at zero put you inside
    * it: the push-out shoved you every frame, which reads as not being able to
    * move, and being inside the floor is also why you could see and shoot
@@ -8540,7 +8540,7 @@ function endGame() {
 $("play-btn").addEventListener("click", () => {
   /*
    * A free-for-all leaves game.mapId pointing at a multiplayer map, and
-   * starting zombies afterwards took it at its word — which is how Nuketown
+   * starting zombies afterwards took it at its word — which is how Backlot
    * ended up hosting a horde. The map belongs to the mode being started.
    */
   if (mapById(game.mapId).mp) game.mapId = ZOMBIE_MAPS[0].id;
@@ -9902,14 +9902,14 @@ if (import.meta.env.DEV) {
     carried,
     builtSet: built,
     quest,
-    leroy,
+    prisoner,
     bank,
     packCurrentWeapon,
     useBoxDirect: grantFromBox,
     useBank,
     buildAtBench,
     placeTurbine,
-    freeLeroy,
+    freePrisoner,
     weaponFor,
     magnifyOf,
     attachedWeapon,

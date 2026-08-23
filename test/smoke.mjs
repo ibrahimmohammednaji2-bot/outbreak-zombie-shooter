@@ -779,11 +779,11 @@ const works = await page.evaluate(async () => {
 
   // the prisoner, and the vault only he opens
   p.game.points = 999999;
-  p.freeLeroy();
-  const freed = p.leroy.alive;
+  p.freePrisoner();
+  const freed = p.prisoner.alive;
   const vault = p.barriers.find((b) => b.vault);
-  if (vault && p.leroy.group) {
-    p.leroy.group.position.set(vault.x, 0, vault.z);
+  if (vault && p.prisoner.group) {
+    p.prisoner.group.position.set(vault.x, 0, vault.z);
     p.player.pos.set(vault.x, 0, vault.z);
     for (let i = 0; i < 40 && !p.quest.vaultOpen; i++) await new Promise((r) => setTimeout(r, 150));
   }
