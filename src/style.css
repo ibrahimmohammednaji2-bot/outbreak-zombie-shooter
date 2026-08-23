@@ -1821,3 +1821,17 @@ button.ghost:hover {
   z-index: 2;
 }
 #lobby-back:hover { border-color: var(--accent); color: #fff; }
+
+/*
+ * The sign-in panel, taken out of the game.
+ *
+ * Progress is kept on the device either way, so an account bought a player
+ * nothing here — and a portal will not host a game that runs its own accounts.
+ * Hidden rather than cut out: ten places still write to these elements, and
+ * deleting them would mean ten chances to break something that works. They are
+ * unreachable, which is what was asked for.
+ */
+#account-box,
+#signin {
+  display: none !important;
+}
