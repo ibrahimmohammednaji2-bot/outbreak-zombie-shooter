@@ -3397,6 +3397,107 @@ const ZOMBIE_MAPS = MAPS.filter((m) => !m.mp);
 const MP_MAPS = MAPS.filter((m) => m.mp);
 const mapById = (id) => MAPS.find((m) => m.id === id) ?? MAPS[0];
 
+/*
+ * Surface texture for every prop in the world, drawn in code.
+ *
+ * Until now every surface was one flat colour, which is why the game read as
+ * coloured boxes rather than as buildings — a real wall is never one value.
+ * Drawing the texture into a canvas at load costs nothing to download, which
+ * matters more here than anywhere: the whole game is two hundred kilobytes and
+ * opens before most web games have finished asking the network for anything.
+ *
+ * Three things are happening on each tile, and each does a different job:
+ *
+ *   grain    stops a face being uniform, so light across it has something to
+ *            catch
+ *   streaks  give the surface a direction, which is what makes stone read as
+ *            stone rather than as grey
+ *   edges    a darker border, which is the important one — box faces meet at
+ *            invisible seams when everything is the same colour, and this is
+ *            what lets you see one block ending and the next beginning
+ */
+const propTextures = new Map();
+
+function propTexture(hex) {
+  if (propTextures.has(hex)) return propTextures.get(hex);
+
+  const size = 128; // plenty: it is grain, not a photograph
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d");
+  const base = new THREE.Color(hex);
+  const shade = (k, a = 1) =>
+    `rgba(${Math.min(255, base.r * 255 * k) | 0},${Math.min(255, base.g * 255 * k) | 0},${Math.min(255, base.b * 255 * k) | 0},${a})`;
+
+  g.fillStyle = shade(1);
+  g.fillRect(0, 0, size, size);
+
+  // grain
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = shade(0.78 + Math.random() * 0.44, 0.5);
+    g.fillRect(Math.random() * size, Math.random() * size, 1.6, 1.6);
+  }
+
+  // streaks, mostly vertical, as weathering runs
+  for (let i = 0; i < 26; i++) {
+    const x = Math.random() * size;
+    g.strokeStyle = shade(0.72 + Math.random() * 0.3, 0.22);
+    g.lineWidth = 1 + Math.random() * 3;
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x + (Math.random() - 0.5) * 12, size);
+    g.stroke();
+  }
+
+  // and the edges, which is what separates one block from the next
+  const grad = g.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0, "rgba(255,255,255,0.06)");
+  grad.addColorStop(1, "rgba(0,0,0,0.10)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  g.strokeStyle = "rgba(0,0,0,0.42)";
+  g.lineWidth = 4;
+  g.strokeRect(0, 0, size, size);
+  g.strokeStyle = "rgba(0,0,0,0.16)";
+  g.lineWidth = 2;
+  g.strokeRect(3, 3, size - 6, size - 6);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  propTextures.set(hex, tex);
+  return tex;
+}
+
+const skies = new Map();
+
+function skyTexture(skyHex, groundHex) {
+  const key = `${skyHex}:${groundHex}`;
+  if (skies.has(key)) return skies.get(key);
+
+  const c = document.createElement("canvas");
+  c.width = 4; // it only varies vertically, so it needs no width
+  c.height = 256;
+  const g = c.getContext("2d");
+  const top = new THREE.Color(skyHex).multiplyScalar(0.55);
+  const mid = new THREE.Color(skyHex);
+  // the horizon takes a little of the ground's colour, the way haze does
+  const low = new THREE.Color(skyHex).lerp(new THREE.Color(groundHex), 0.45);
+
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, `#${top.getHexString()}`);
+  grad.addColorStop(0.55, `#${mid.getHexString()}`);
+  grad.addColorStop(1, `#${low.getHexString()}`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 256);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  skies.set(key, tex);
+  return tex;
+}
+
 function groundTexture(hex) {
   const c = document.createElement("canvas");
   c.width = c.height = 256;
@@ -3468,7 +3569,15 @@ function buildMap(def) {
   mapGroup = new THREE.Group();
   scene.add(mapGroup);
 
-  scene.background = new THREE.Color(def.sky);
+  /*
+   * A sky, rather than a flat colour behind everything.
+   *
+   * One value across the whole background is the other half of why this looked
+   * bare: real air is darker overhead than it is at the horizon, and without
+   * that the ground meets nothing and the world has no depth to it. A gradient
+   * costs one small canvas and is the cheapest depth in the game.
+   */
+  scene.background = skyTexture(def.sky, def.ground);
   scene.fog = new THREE.FogExp2(def.sky, def.fog);
 
   mapGroup.add(new THREE.HemisphereLight(0x3d5273, 0x0a0d12, 0.9));
@@ -3524,7 +3633,7 @@ function buildMap(def) {
         hex,
         SELF_LIT.has(hex)
           ? new THREE.MeshBasicMaterial({ color: hex })
-          : new THREE.MeshLambertMaterial({ color: hex }),
+          : new THREE.MeshLambertMaterial({ color: hex, map: propTexture(hex) }),
       );
     }
     return mats.get(hex);
