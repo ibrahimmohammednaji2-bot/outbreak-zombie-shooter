@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import {
   SKINS,
   RARITIES,
@@ -1142,7 +1146,66 @@ function grabMouse() {
   }
 }
 
+/*
+ * Bloom: light that spills past the thing making it.
+ *
+ * It is the difference between a bright orange rectangle and lava that is
+ * actually hot — the glow is what your eye reads as brightness, because a
+ * screen cannot get brighter than white and has to cheat. Muzzle flashes, the
+ * perk machines, the Upgrader and the lava all light up because of it.
+ *
+ * It costs frame time rather than download, which is the opposite of the
+ * trade everything else here makes, so it is turned off on a tablet where the
+ * frame rate is the thing under pressure. On a laptop it is nearly free.
+ */
+let composer = null;
+
+function buildComposer() {
+  if (composer) {
+    composer.dispose?.();
+    composer = null;
+  }
+  if (touchMode || !renderer.capabilities.isWebGL2) return; // phones keep the frames
+
+  /*
+   * Two things this chain must not be missing, both of which I got wrong the
+   * first time and both of which change every pixel on the screen.
+   *
+   * OutputPass, last. Three does its lighting in linear light and converts to
+   * sRGB as the final step — but that conversion is compiled into three's own
+   * materials, and the bloom pass is a hand-written shader that has none of
+   * it. Without OutputPass the composer writes raw linear numbers to the
+   * screen: midtones land at about half the brightness they should and
+   * shadows at about a fifth. That is not a moody look, it is a bug.
+   *
+   * And a multisampled target. The renderer's own antialias flag only covers
+   * the default framebuffer, so the moment the scene is drawn into the
+   * composer's target instead, every edge goes jagged again. A map made
+   * entirely of hard-edged boxes against the sky is the worst possible
+   * content for that.
+   */
+  const pr = renderer.getPixelRatio();
+  const target = new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  });
+
+  composer = new EffectComposer(renderer, target);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(
+    new UnrealBloomPass(
+      new THREE.Vector2(innerWidth, innerHeight),
+      0.42, // strength
+      0.5, // radius
+      0.85, // threshold: only what is genuinely brighter than the scene
+    ),
+  );
+  composer.addPass(new OutputPass()); // last, always
+  composer.setSize(innerWidth, innerHeight);
+}
+
 addEventListener("resize", () => {
+  composer?.setSize(innerWidth, innerHeight);
   camera.aspect = lobbyCam.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   lobbyCam.updateProjectionMatrix();
@@ -3416,32 +3479,49 @@ const mapById = (id) => MAPS.find((m) => m.id === id) ?? MAPS[0];
  *            invisible seams when everything is the same colour, and this is
  *            what lets you see one block ending and the next beginning
  */
-const propTextures = new Map();
+let detailMap = null;
 
-function propTexture(hex) {
-  if (propTextures.has(hex)) return propTextures.get(hex);
+/*
+ * One detail map for every surface in the game.
+ *
+ * The first version baked each prop's colour into its own texture and then
+ * ALSO set that colour on the material — and three multiplies the two, so
+ * everything rendered at roughly colour squared. A brown crate came out about
+ * two and a half times too dark, which is why the world looked muddy rather
+ * than dim.
+ *
+ * So the texture is grey now and carries only the detail. It sits around white
+ * so that multiplying by it leaves the colour where the map author put it, and
+ * it is built once and shared by all forty-odd materials on a map rather than
+ * one canvas per colour.
+ *
+ * Three things on it, each doing a different job. Grain stops a face being
+ * uniform, so light across it has something to catch. Streaks give the surface
+ * a direction, which is what makes stone read as stone rather than as grey.
+ * And the darker border, which is the important one: box faces meet at
+ * invisible seams when everything is one value, and the border is what lets
+ * you see where one block ends and the next begins.
+ */
+function detailTexture() {
+  if (detailMap) return detailMap;
 
-  const size = 128; // plenty: it is grain, not a photograph
+  const size = 128; // it is grain, not a photograph
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const g = c.getContext("2d");
-  const base = new THREE.Color(hex);
-  const shade = (k, a = 1) =>
-    `rgba(${Math.min(255, base.r * 255 * k) | 0},${Math.min(255, base.g * 255 * k) | 0},${Math.min(255, base.b * 255 * k) | 0},${a})`;
 
-  g.fillStyle = shade(1);
+  g.fillStyle = "#ffffff";
   g.fillRect(0, 0, size, size);
 
-  // grain
   for (let i = 0; i < 2600; i++) {
-    g.fillStyle = shade(0.78 + Math.random() * 0.44, 0.5);
+    const k = 200 + Math.random() * 55;
+    g.fillStyle = `rgba(${k | 0},${k | 0},${k | 0},0.5)`;
     g.fillRect(Math.random() * size, Math.random() * size, 1.6, 1.6);
   }
 
-  // streaks, mostly vertical, as weathering runs
   for (let i = 0; i < 26; i++) {
     const x = Math.random() * size;
-    g.strokeStyle = shade(0.72 + Math.random() * 0.3, 0.22);
+    g.strokeStyle = `rgba(150,150,150,${0.06 + Math.random() * 0.12})`;
     g.lineWidth = 1 + Math.random() * 3;
     g.beginPath();
     g.moveTo(x, 0);
@@ -3449,28 +3529,34 @@ function propTexture(hex) {
     g.stroke();
   }
 
-  // and the edges, which is what separates one block from the next
   const grad = g.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, "rgba(255,255,255,0.06)");
+  grad.addColorStop(0, "rgba(255,255,255,0.10)");
   grad.addColorStop(1, "rgba(0,0,0,0.10)");
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
-  g.strokeStyle = "rgba(0,0,0,0.42)";
+  g.strokeStyle = "rgba(0,0,0,0.34)";
   g.lineWidth = 4;
   g.strokeRect(0, 0, size, size);
-  g.strokeStyle = "rgba(0,0,0,0.16)";
+  g.strokeStyle = "rgba(0,0,0,0.13)";
   g.lineWidth = 2;
   g.strokeRect(3, 3, size - 6, size - 6);
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  propTextures.set(hex, tex);
-  return tex;
+  detailMap = new THREE.CanvasTexture(c);
+  detailMap.wrapS = detailMap.wrapT = THREE.RepeatWrapping;
+  // painted in perceptual values, so it has to be read as such
+  detailMap.colorSpace = THREE.SRGBColorSpace;
+  detailMap.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return detailMap;
 }
 
 const skies = new Map();
 
+/*
+ * A sky, rather than a flat colour behind everything. Real air is darker
+ * overhead than at the horizon, and without that the ground meets nothing and
+ * the world has no depth behind it. The horizon takes a little of the ground's
+ * colour, the way haze does.
+ */
 function skyTexture(skyHex, groundHex) {
   const key = `${skyHex}:${groundHex}`;
   if (skies.has(key)) return skies.get(key);
@@ -3481,7 +3567,6 @@ function skyTexture(skyHex, groundHex) {
   const g = c.getContext("2d");
   const top = new THREE.Color(skyHex).multiplyScalar(0.55);
   const mid = new THREE.Color(skyHex);
-  // the horizon takes a little of the ground's colour, the way haze does
   const low = new THREE.Color(skyHex).lerp(new THREE.Color(groundHex), 0.45);
 
   const grad = g.createLinearGradient(0, 0, 0, 256);
@@ -3516,6 +3601,7 @@ function groundTexture(hex) {
   g.strokeRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace; // painted in sRGB, so say so
   tex.repeat.set(HALF, HALF);
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return tex;
@@ -3633,7 +3719,7 @@ function buildMap(def) {
         hex,
         SELF_LIT.has(hex)
           ? new THREE.MeshBasicMaterial({ color: hex })
-          : new THREE.MeshLambertMaterial({ color: hex, map: propTexture(hex) }),
+          : new THREE.MeshLambertMaterial({ color: hex, map: detailTexture(), vertexColors: true }),
       );
     }
     return mats.get(hex);
@@ -3666,6 +3752,33 @@ function buildMap(def) {
 
     const shaped = src.clone();
     shaped.applyMatrix4(mat4);
+
+    /*
+     * Every piece gets its own slight shade.
+     *
+     * Merging by colour is what makes a two-thousand-piece map draw in a
+     * handful of calls, but it also meant every crate in a yard was exactly
+     * the same crate — and a row of identical objects reads as wallpaper
+     * rather than as things. A colour per vertex, varied a little per piece
+     * and again per face, breaks that up without costing a single draw call:
+     * it rides along in the same merged buffer.
+     *
+     * Seeded off the position rather than random, so a map looks the same
+     * every time you load it.
+     */
+    const count = shaped.attributes.position.count;
+    const tint = new Float32Array(count * 3);
+    const seed = Math.abs(Math.sin(p.x * 12.9898 + p.z * 78.233) * 43758.5453);
+    const piece = 0.86 + (seed % 1) * 0.28;
+    for (let v = 0; v < count; v++) {
+      // four vertices to a face, so shading per face rather than per corner
+      const face = Math.floor(v / 4);
+      const k = piece * (0.95 + ((Math.sin(face * 1.7 + seed) + 1) / 2) * 0.1);
+      tint[v * 3] = k;
+      tint[v * 3 + 1] = k;
+      tint[v * 3 + 2] = k;
+    }
+    shaped.setAttribute("color", new THREE.BufferAttribute(tint, 3));
 
     const cast = p.clip !== false; // canopies and rafters cast nothing
     const key = `${p.c}:${cast}`;
@@ -7648,7 +7761,8 @@ function animate() {
     if (mb.glow) mb.glow.intensity = 2.2 + Math.sin(f * 3) * 0.5;
   }
 
-  renderer.render(scene, camera);
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
 }
 
 let loopFailed = false;
@@ -8540,6 +8654,8 @@ function beginPlay() {
   clock.getDelta(); // drop the accumulated idle time
   grabMouse();
   audio();
+  // the device answer is known by now, so bloom can be decided
+  if (!composer) buildComposer();
 }
 
 function resetGame() {
