@@ -1226,6 +1226,7 @@ const DIFFICULTIES = [
 const obstacles = []; // collision volumes
 const blockers = []; // meshes that stop bullets
 const fires = [];
+const flames = []; // the visible fire, as opposed to the light it casts
 const mysteryBoxes = [];
 let mapGroup = null;
 let mapDef = null;
@@ -3583,7 +3584,18 @@ function skyTexture(skyHex, groundHex) {
   return tex;
 }
 
+/*
+ * Cached, which it was not: clearMap disposes materials, and in three that
+ * does not dispose their textures — so every map change leaked a 256 square
+ * texture and its canvas. The key has to carry HALF as well as the colour,
+ * because the repeat is set from it and differs per map.
+ */
+const grounds = new Map();
+
 function groundTexture(hex) {
+  const key = `${hex}:${HALF}`;
+  if (grounds.has(key)) return grounds.get(key);
+
   const c = document.createElement("canvas");
   c.width = c.height = 256;
   const g = c.getContext("2d");
@@ -3604,6 +3616,7 @@ function groundTexture(hex) {
   tex.colorSpace = THREE.SRGBColorSpace; // painted in sRGB, so say so
   tex.repeat.set(HALF, HALF);
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  grounds.set(key, tex);
   return tex;
 }
 
@@ -3621,6 +3634,7 @@ function clearMap() {
   obstacles.length = 0;
   blockers.length = 0;
   fires.length = 0;
+  flames.length = 0;
 }
 
 function buildMap(def) {
@@ -3754,6 +3768,40 @@ function buildMap(def) {
     shaped.applyMatrix4(mat4);
 
     /*
+     * Scale the texture to the world, not to the face.
+     *
+     * A box face gets UVs from nought to one however big it is, and the bake
+     * transforms position and normal but never uv — so a ninety-six metre
+     * slab and a quarter-metre plate each got exactly one copy of the detail
+     * map. That is a texel density spread of about four hundred to one across
+     * a single material, which is why big walls read as blurry smears and
+     * small props read as busy. The border baked into the texture came out as
+     * a three-metre band on the slab and a crisp line on the plate.
+     *
+     * BoxGeometry has a fixed layout — six faces in the order +X, -X, +Y, -Y,
+     * +Z, -Z, four vertices each — so the world size each face spans is known
+     * from the prop's own w, h and d. Done in local box space on purpose:
+     * props carry rotation and tilt, and projecting world normals after the
+     * matrix would stretch density on anything turned at an angle.
+     *
+     * Only boxes. The cylinder and the cone keep their own UVs, which wrap.
+     */
+    if (p.t === "box") {
+      const TILE = 4; // metres to a tile
+      const uv = shaped.attributes.uv;
+      const span = [
+        [p.d, p.h], [p.d, p.h],
+        [p.w, p.d], [p.w, p.d],
+        [p.w, p.h], [p.w, p.h],
+      ];
+      for (let v = 0; v < uv.count; v++) {
+        const [su, sv] = span[Math.floor(v / 4)] ?? [1, 1];
+        uv.setXY(v, uv.getX(v) * (su / TILE), uv.getY(v) * (sv / TILE));
+      }
+      uv.needsUpdate = true;
+    }
+
+    /*
      * Every piece gets its own slight shade.
      *
      * Merging by colour is what makes a two-thousand-piece map draw in a
@@ -3832,6 +3880,29 @@ function buildMap(def) {
     barrel.position.set(bx, 0.55, bz);
     barrel.castShadow = true;
     mapGroup.add(barrel);
+
+    /*
+     * A flame in the barrel. Every brazier in the game was a barrel and a
+     * light with nothing burning in it — the ground round it was lit and the
+     * source of the light was an empty drum. Two unlit cones, the inner one
+     * paler, so it reads hot in the middle; now that bloom exists they glow
+     * for nothing.
+     */
+    const flame = new THREE.Group();
+    const outer = new THREE.Mesh(
+      new THREE.ConeGeometry(0.4, 1.25, 7),
+      new THREE.MeshBasicMaterial({ color: 0xff7a1e, transparent: true, opacity: 0.92 }),
+    );
+    outer.position.y = 0.62;
+    const inner = new THREE.Mesh(
+      new THREE.ConeGeometry(0.2, 0.8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffe08a }),
+    );
+    inner.position.y = 0.5;
+    flame.add(outer, inner);
+    flame.position.set(bx, 1.05, bz);
+    mapGroup.add(flame);
+    flames.push({ group: flame, phase: Math.random() * 9 });
     blockers.push(barrel);
     obstacles.push({
       x: bx, z: bz, hw: 0.55, hd: 0.55, bottom: 0, top: 1.1, cos: 1, sin: 0,
@@ -7714,6 +7785,14 @@ function animate() {
   );
   vm.rotation.set(game.recoil * 3.2 * (1 - ease * 0.5), game.reloadTimer > 0 ? 0.45 : 0, 0);
   muzzleLight.intensity *= 0.72;
+
+  // fire never holds still: a flame that does is a traffic cone
+  for (const f of flames) {
+    f.phase += dt * 9;
+    const k = 0.82 + Math.sin(f.phase) * 0.1 + Math.sin(f.phase * 2.7) * 0.07;
+    f.group.scale.set(0.9 + Math.sin(f.phase * 1.9) * 0.08, k, 0.9 + Math.cos(f.phase * 2.3) * 0.08);
+    f.group.rotation.y = f.phase * 0.4;
+  }
 
   /*
    * The dial in the corner, at 8 Hz — it is a canvas, not the game.
