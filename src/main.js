@@ -1109,6 +1109,22 @@ const VIEWS = [
   { name: "Third person, front", dist: 3.4, lift: 0.4 },
 ];
 const view = { mode: 0 };
+let playerBody = null;
+let bodyStep = 0;
+
+/*
+ * Built the first time somebody looks at themselves, using the same build the
+ * deathmatch operators use, wearing the skin you have equipped. Never in the
+ * hitbox list — you cannot shoot yourself, and a body in the way of your own
+ * raycast would eat every shot you fired in third person.
+ */
+function buildPlayerBody() {
+  const model = buildBot(0x4a5a6a);
+  playerBody = model.group;
+  // buildBot hands back its legs and nothing else, which is all this needs
+  playerBody.userData = { legL: model.legL, legR: model.legR };
+  scene.add(playerBody);
+}
 
 const HIP_FOV = 76;
 const camera = new THREE.PerspectiveCamera(
@@ -4244,7 +4260,36 @@ const CLIMB_SPEED = 2.3; // how fast they haul themselves up a wall
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 const UNIT_CYL = new THREE.CylinderGeometry(0.62, 1, 1, 8); // tapered, for trunks
 const UNIT_CONE = new THREE.ConeGeometry(1, 1, 7); // low-poly canopy
-const SHARED_GEO = [UNIT_BOX, UNIT_CYL, UNIT_CONE];
+/*
+ * Round shapes for the parts of a body that are round. Declared above
+ * SHARED_GEO because SHARED_GEO reads them — putting them below is the
+ * declaration-order trap this file has fallen into four times now, and it
+ * halts the whole module rather than failing where it is used.
+ */
+const UNIT_SPHERE = new THREE.SphereGeometry(0.5, 10, 7);
+const UNIT_LIMB = new THREE.CylinderGeometry(0.42, 0.5, 1, 7);
+
+const SHARED_GEO = [UNIT_SPHERE, UNIT_LIMB, UNIT_BOX, UNIT_CYL, UNIT_CONE];
+
+/*
+ * A rounder shape for the parts of a body that are round.
+ *
+ * Arms, legs and heads are not boxes, and building them out of boxes is most
+ * of why the zombies read as furniture rather than as people. A sphere for the
+ * skull and a tapered cylinder for a limb costs a handful of triangles each
+ * and changes the silhouette entirely — and the silhouette is all you get at
+ * the distance you usually see them.
+ */
+
+/** Like piece, but round: "limb" tapers, "ball" is a skull or a joint. */
+function shapedPiece(parent, kind, w, h, d, x, y, z, mat, shadow = false) {
+  const m = new THREE.Mesh(kind === "ball" ? UNIT_SPHERE : UNIT_LIMB, mat);
+  m.scale.set(w, h, d);
+  m.position.set(x, y, z);
+  m.castShadow = shadow;
+  parent.add(m);
+  return m;
+}
 
 function piece(parent, w, h, d, x, y, z, mat, shadow = false) {
   const m = new THREE.Mesh(UNIT_BOX, mat);
@@ -4303,11 +4348,13 @@ function buildZombie(kind) {
   const buildLeg = (side) => {
     const hip = new THREE.Group();
     hip.position.set(0.15 * side, 0.95, 0);
-    piece(hip, 0.25, 0.52, 0.27, 0, -0.25, 0, pants, true); // thigh
-    piece(hip, 0.21, 0.3, 0.23, 0, -0.62, 0.01, pants, true); // shin, trouser
+    shapedPiece(hip, "ball", 0.28, 0.26, 0.28, 0, 0, 0, pants); // hip joint
+    shapedPiece(hip, "limb", 0.27, 0.52, 0.29, 0, -0.25, 0, pants, true); // thigh
+    shapedPiece(hip, "ball", 0.23, 0.2, 0.23, 0, -0.5, 0, pants); // knee
+    shapedPiece(hip, "limb", 0.22, 0.3, 0.24, 0, -0.62, 0.01, pants, true); // shin
     // torn hem
-    piece(hip, 0.22, 0.07, 0.24, 0, -0.76, 0.01, pants);
-    piece(hip, 0.19, 0.18, 0.2, 0, -0.85, 0.01, skin); // bare shin
+    piece(hip, 0.23, 0.07, 0.25, 0, -0.76, 0.01, pants);
+    shapedPiece(hip, "limb", 0.2, 0.18, 0.21, 0, -0.85, 0.01, skin); // bare shin
     piece(hip, 0.2, 0.1, 0.34, 0, -0.9, 0.09, skin, true); // foot
     piece(hip, 0.18, 0.05, 0.07, 0, -0.9, 0.27, skin); // toes
     g.add(hip);
@@ -4336,7 +4383,7 @@ function buildZombie(kind) {
   piece(body, 0.13, 0.1, 0.02, 0.1, 0.44, 0.185, blood);
 
   // ── head ───────────────────────────────────────────────────────
-  const head = piece(body, 0.36, 0.38, 0.34, 0, 0.82, 0.01, skin, true);
+  const head = shapedPiece(body, "ball", 0.37, 0.42, 0.36, 0, 0.82, 0.01, skin, true);
   piece(body, 0.34, 0.07, 0.06, 0, 0.9, 0.16, skin); // brow ridge
   piece(body, 0.1, 0.09, 0.05, -0.09, 0.845, 0.16, dark); // sockets
   piece(body, 0.1, 0.09, 0.05, 0.09, 0.845, 0.16, dark);
@@ -4353,9 +4400,11 @@ function buildZombie(kind) {
     shoulder.position.set(0.36 * side, 0.46, 0);
     shoulder.rotation.x = droop;
     shoulder.rotation.z = 0.12 * side;
-    piece(shoulder, 0.16, 0.42, 0.16, 0, -0.2, 0, skin, true); // upper arm
-    piece(shoulder, 0.17, 0.14, 0.17, 0, -0.02, 0, shirt); // torn sleeve
-    piece(shoulder, 0.14, 0.38, 0.14, 0, -0.58, 0, skin, true); // forearm
+    shapedPiece(shoulder, "ball", 0.2, 0.19, 0.2, 0, 0.02, 0, shirt); // shoulder
+    shapedPiece(shoulder, "limb", 0.17, 0.42, 0.17, 0, -0.2, 0, skin, true); // upper arm
+    piece(shoulder, 0.18, 0.14, 0.18, 0, -0.02, 0, shirt); // torn sleeve
+    shapedPiece(shoulder, "ball", 0.15, 0.14, 0.15, 0, -0.4, 0, skin); // elbow
+    shapedPiece(shoulder, "limb", 0.15, 0.38, 0.15, 0, -0.58, 0, skin, true); // forearm
     piece(shoulder, 0.15, 0.1, 0.19, 0, -0.81, 0.03, skin); // palm
     for (let f = 0; f < 3; f++) {
       piece(shoulder, 0.035, 0.05, 0.13, -0.045 + f * 0.045, -0.82, 0.17, skin);
@@ -4513,7 +4562,16 @@ function spawnZombie(wave) {
 
   const model = buildZombie(kind);
   const scale = type.scale;
-  model.group.scale.setScalar(scale);
+  /*
+   * No two of them built quite the same. Every zombie had identical
+   * proportions, so a crowd was one model repeated twenty times — and a crowd
+   * is precisely when that shows. A little height, a little breadth, and a
+   * stoop that varies: enough that no two silhouettes match.
+   */
+  const build = 0.9 + Math.random() * 0.22;
+  const tall = 0.92 + Math.random() * 0.2;
+  model.group.scale.set(scale * build, scale * tall, scale * build);
+  model.group.rotation.z = (Math.random() - 0.5) * 0.09; // a list to one side
 
   const [x, z] = pickSpawnPoint();
 
@@ -5913,9 +5971,18 @@ function clearSpot(angle, from = HALF * 0.5, min = 6) {
   for (let r = from; r > min; r -= 2.5) {
     const x = Math.cos(angle) * r;
     const z = Math.sin(angle) * r;
-    // never on the road: a machine there is something the bus drives through,
-    // and these are placed at random, so it would only happen some games
+    /*
+     * Not on the road, and not in the lava.
+     *
+     * These are placed at a random corner and a random spoke every game, so
+     * anything they can land on top of is a bug that only happens sometimes —
+     * which is the worst kind. A machine in the road is something the bus
+     * drives through; a machine in a lava crack is one you cannot buy from
+     * without burning, and its footprint pushes you off the crack, which is
+     * why the lava test failed about one run in three.
+     */
     if (mapDef?.route && onRoute(x, z, 13)) continue;
+    if (lavaPools.length && inLava(x, z)) continue;
     if (spotIsClear(x, z, 1.6)) return [x, z];
   }
   // nothing clear on this spoke — sweep round at the minimum instead
@@ -7241,6 +7308,33 @@ function movePlayer(dt) {
   // whichever way you are looking, the gun in your hands is only drawn in first
   const heldVm = viewmodels[curSlot()?.id];
   if (heldVm) heldVm.visible = view.mode === 0;
+
+  /*
+   * You, seen from outside.
+   *
+   * There was never a player body in this game — a first-person shooter does
+   * not need one, so nothing was ever built. Which meant switching to third
+   * person moved the camera behind a person who did not exist, and you saw an
+   * empty street. The body is built the first time it is needed and then just
+   * follows you about, wearing whatever skin you have equipped.
+   */
+  if (view.mode !== 0 && player.alive) {
+    if (!playerBody) buildPlayerBody();
+    playerBody.visible = true;
+    playerBody.position.set(player.pos.x, player.pos.y, player.pos.z);
+    // face the way you are looking, flattened: the body does not tip forward
+    playerBody.rotation.y = Math.atan2(camDir.x, camDir.z);
+
+    // legs walk when you do, and the whole thing crouches when you crouch
+    const speed = Math.hypot(player.vel.x, player.vel.z);
+    bodyStep += dt * speed * 1.9;
+    const swing = speed > 0.4 ? Math.sin(bodyStep) * 0.7 : 0;
+    playerBody.userData.legL.rotation.x = swing;
+    playerBody.userData.legR.rotation.x = -swing;
+    playerBody.scale.y = crouching ? 0.72 : 1;
+  } else if (playerBody) {
+    playerBody.visible = false;
+  }
 }
 
 /** pushOut, but on a copy — the real one moves what you hand it. */
