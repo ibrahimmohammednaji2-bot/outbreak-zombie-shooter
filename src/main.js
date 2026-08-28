@@ -1109,7 +1109,24 @@ const VIEWS = [
   { name: "Third person, front", dist: 3.4, lift: 0.4 },
 ];
 const view = { mode: 0 };
+
+/*
+ * A second camera, purely for looking.
+ *
+ * The first version moved and turned the one camera for everything, and the
+ * front view called lookAt on it to face back at the player. That camera is
+ * also the one PointerLockControls drives and the one every shot is traced
+ * from — so each frame read back its own output: getWorldDirection returned
+ * where lookAt had just pointed it rather than where the mouse was, the two
+ * fought, and the picture juddered. That judder is what felt like lag.
+ *
+ * So there are two now. `camera` is where you are aiming: the mouse turns it,
+ * bullets leave it, and nothing else ever writes to it. `viewCam` is what the
+ * frame is drawn through, and in first person it simply copies the other one.
+ */
+
 let playerBody = null;
+let bodySkinId = null;
 let bodyStep = 0;
 
 /*
@@ -1118,9 +1135,22 @@ let bodyStep = 0;
  * hitbox list — you cannot shoot yourself, and a body in the way of your own
  * raycast would eat every shot you fired in third person.
  */
+/*
+ * Built the first time somebody looks at themselves, wearing whatever skin is
+ * equipped — the same colours the character on the main screen is painted in,
+ * so the skin you paid for is the one standing in front of you rather than a
+ * generic operator. Rebuilt when the skin changes, since it is one mesh and
+ * cheaper to make again than to keep in step.
+ */
 function buildPlayerBody() {
-  const model = buildBot(0x4a5a6a);
+  const s = skinById(wallet.equipped);
+  const model = buildBot(s.primary ?? 0x4a5a6a);
+  // the skin's own tone and accent, not the deathmatch defaults
+  model.mats[0].color.setHex(s.skin ?? 0xc7a887);
+  model.mats[1].color.setHex(s.primary ?? 0x4a5a6a);
+  if (s.glow) model.mats[1].emissive.setHex(s.glow);
   playerBody = model.group;
+  bodySkinId = wallet.equipped;
   // buildBot hands back its legs and nothing else, which is all this needs
   playerBody.userData = { legL: model.legL, legR: model.legR };
   scene.add(playerBody);
@@ -1134,6 +1164,13 @@ const camera = new THREE.PerspectiveCamera(
   260,
 );
 scene.add(camera);
+
+/*
+ * The camera the frame is actually drawn through. Made here, beside the one it
+ * shadows, because it needs HIP_FOV — declaring it earlier is the same
+ * declaration-order trap that has now bitten this file five times.
+ */
+const viewCam = new THREE.PerspectiveCamera(HIP_FOV, innerWidth / innerHeight, 0.1, 260);
 
 const controls = new PointerLockControls(camera, document.body);
 
@@ -1207,7 +1244,7 @@ function buildComposer() {
   });
 
   composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new RenderPass(scene, viewCam));
   composer.addPass(
     new UnrealBloomPass(
       new THREE.Vector2(innerWidth, innerHeight),
@@ -1222,7 +1259,8 @@ function buildComposer() {
 
 addEventListener("resize", () => {
   composer?.setSize(innerWidth, innerHeight);
-  camera.aspect = lobbyCam.aspect = innerWidth / innerHeight;
+  camera.aspect = viewCam.aspect = lobbyCam.aspect = innerWidth / innerHeight;
+  viewCam.updateProjectionMatrix();
   camera.updateProjectionMatrix();
   lobbyCam.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -4244,6 +4282,60 @@ const zombies = [];
 const hitboxes = []; // raycast targets, mapped back via userData
 
 const ZOMBIE_TONES = [0x7f9b63, 0x8aa06b, 0x6f8f5c, 0x93a173];
+
+/*
+ * Rotting skin, drawn once and shared by every zombie.
+ *
+ * Flat Lambert colour is what makes them read as toys: real skin is blotchy,
+ * and dead skin is blotchier still. This paints mottling, dark rot patches and
+ * veins onto white, so the material's own colour still comes through the
+ * multiply — the prop textures were baked with the colour in them once and
+ * everything came out about 2.4x too dark. White base, colour on the material.
+ */
+let rotTex = null;
+function rotTexture() {
+  if (rotTex) return rotTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d");
+  x.fillStyle = "#fff";
+  x.fillRect(0, 0, 128, 128);
+
+  // uneven mottling, the blotchiness of skin that stopped circulating
+  for (let i = 0; i < 260; i++) {
+    const r = 3 + Math.random() * 13;
+    x.fillStyle = `rgba(${90 + Math.random() * 90 | 0},${100 + Math.random() * 70 | 0},70,${0.05 + Math.random() * 0.12})`;
+    x.beginPath();
+    x.arc(Math.random() * 128, Math.random() * 128, r, 0, 7);
+    x.fill();
+  }
+  // deeper patches where the flesh has gone
+  for (let i = 0; i < 26; i++) {
+    x.fillStyle = `rgba(60,50,35,${0.16 + Math.random() * 0.2})`;
+    x.beginPath();
+    x.arc(Math.random() * 128, Math.random() * 128, 2 + Math.random() * 7, 0, 7);
+    x.fill();
+  }
+  // veins, dark and branching under the surface
+  x.strokeStyle = "rgba(70,60,80,0.3)";
+  for (let i = 0; i < 22; i++) {
+    let px = Math.random() * 128;
+    let py = Math.random() * 128;
+    x.lineWidth = 0.4 + Math.random() * 0.8;
+    x.beginPath();
+    x.moveTo(px, py);
+    for (let k = 0; k < 4; k++) {
+      px += (Math.random() - 0.5) * 22;
+      py += (Math.random() - 0.5) * 22;
+      x.lineTo(px, py);
+    }
+    x.stroke();
+  }
+  rotTex = new THREE.CanvasTexture(c);
+  rotTex.colorSpace = THREE.SRGBColorSpace;
+  rotTex.wrapS = rotTex.wrapT = THREE.RepeatWrapping;
+  return rotTex;
+}
 const SHIRTS = [0xcfc3a4, 0xbdb191, 0xd6cdb2, 0xc2b79b];
 const PANTS = [0x4a3b2e, 0x554438, 0x3f342a];
 
@@ -4319,23 +4411,27 @@ function buildZombie(kind) {
 
   const skin = new THREE.MeshLambertMaterial({
     color: look?.skin ?? pick(ZOMBIE_TONES),
+    map: rotTexture(),
     transparent: true,
     // the Marksman blends into the treeline until it fires
     opacity: kind === "marksman" ? 0.45 : 1,
   });
   const shirt = new THREE.MeshLambertMaterial({
     color: look?.shirt ?? pick(SHIRTS),
+    map: rotTexture(), // the same grime on the clothes
     transparent: true,
     opacity: kind === "marksman" ? 0.45 : 1,
   });
   const pants = new THREE.MeshLambertMaterial({
     color: look?.pants ?? pick(PANTS),
+    map: rotTexture(),
     transparent: true,
     opacity: kind === "marksman" ? 0.45 : 1,
   });
   const blood = new THREE.MeshLambertMaterial({ color: 0x6e1a16, transparent: true });
   const dark = new THREE.MeshLambertMaterial({ color: 0x141a10, transparent: true });
   const teeth = new THREE.MeshLambertMaterial({ color: 0xd8d2bc, transparent: true });
+  const bone = new THREE.MeshLambertMaterial({ color: 0xbdb49a, transparent: true });
   const eye = new THREE.MeshLambertMaterial({
     color: 0x101010,
     emissive: 0xfff4c0,
@@ -4400,6 +4496,7 @@ function buildZombie(kind) {
     shoulder.position.set(0.36 * side, 0.46, 0);
     shoulder.rotation.x = droop;
     shoulder.rotation.z = 0.12 * side;
+    shoulder.userData.rest = droop; // the swing is measured from here
     shapedPiece(shoulder, "ball", 0.2, 0.19, 0.2, 0, 0.02, 0, shirt); // shoulder
     shapedPiece(shoulder, "limb", 0.17, 0.42, 0.17, 0, -0.2, 0, skin, true); // upper arm
     piece(shoulder, 0.18, 0.14, 0.18, 0, -0.02, 0, shirt); // torn sleeve
@@ -4412,14 +4509,53 @@ function buildZombie(kind) {
     body.add(shoulder);
     return shoulder;
   };
-  buildArm(-1, -1.32);
-  buildArm(1, -1.02); // one arm lower, like the reference
+  const armL = buildArm(-1, -1.32);
+  const armR = buildArm(1, -1.02); // one arm lower, like the reference
 
-  const mats = [skin, shirt, pants, blood, dark, teeth, eye];
+  /*
+   * Wounds, dealt at random, so no two of them are the same corpse.
+   *
+   * Bosses are left whole — you need to recognise a Big Dude across a field at
+   * a glance, and a missing arm changes the silhouette that tells you to run.
+   * Walkers get one injury each, drawn from four, which is enough that a crowd
+   * stops looking like a row of copies.
+   */
+  if (!look) {
+    const hurt = Math.floor(Math.random() * 5);
+    if (hurt === 0) {
+      // ribs through a hole in the side
+      const sd = Math.random() < 0.5 ? -1 : 1;
+      piece(body, 0.2, 0.24, 0.03, 0.16 * sd, 0.22, 0.18, blood);
+      for (let r = 0; r < 3; r++) {
+        piece(body, 0.17, 0.028, 0.02, 0.16 * sd, 0.14 + r * 0.07, 0.195, bone);
+      }
+    } else if (hurt === 1) {
+      // an arm gone below the elbow, the bone left sticking out
+      const arm = Math.random() < 0.5 ? armL : armR;
+      for (const c of [...arm.children]) if (c.position.y < -0.45) arm.remove(c);
+      shapedPiece(arm, "limb", 0.06, 0.16, 0.06, 0, -0.5, 0, bone);
+      piece(arm, 0.16, 0.06, 0.16, 0, -0.42, 0, blood);
+    } else if (hurt === 2) {
+      // scalped, skull showing above the brow
+      piece(body, 0.3, 0.12, 0.28, 0, 0.96, 0, bone);
+      piece(body, 0.24, 0.04, 0.06, 0, 0.9, 0.14, blood);
+    } else if (hurt === 3) {
+      // gut wound, and what has run down from it
+      piece(body, 0.22, 0.18, 0.03, 0.04, 0.06, 0.18, blood);
+      piece(body, 0.09, 0.3, 0.02, 0.04, -0.12, 0.185, blood);
+    }
+    // and a jaw hanging crooked on some of them
+    if (Math.random() < 0.3) head.rotation.z = (Math.random() - 0.5) * 0.3;
+  }
+
+  const mats = [skin, shirt, pants, blood, dark, teeth, eye, bone];
   return {
     group: g,
     torso,
     head,
+    body,
+    armL,
+    armR,
     legL,
     legR,
     skin,
@@ -7293,18 +7429,25 @@ function movePlayer(dt) {
   );
   camera.position.copy(eyeAt);
 
-  if (view.mode !== 0) {
-    camera.getWorldDirection(camDir);
+  // whatever the view, aiming is always from the eye and along the mouse
+  camera.getWorldDirection(camDir);
+
+  viewCam.fov = camera.fov;
+  viewCam.aspect = camera.aspect;
+
+  if (view.mode === 0) {
+    viewCam.position.copy(camera.position);
+    viewCam.quaternion.copy(camera.quaternion);
+  } else {
     const back = view.mode === 1 ? -1 : 1; // behind you, or out in front
-    const pull = VIEWS[view.mode].dist;
-    const want = eyeAt.clone().addScaledVector(camDir, back * pull);
+    const want = eyeAt.clone().addScaledVector(camDir, back * VIEWS[view.mode].dist);
     want.y += VIEWS[view.mode].lift;
 
-    // do not put the camera inside a wall to show you your own back
-    const clear = pushOutCopy(want, 0.5, player.pos.y);
-    camera.position.copy(clear);
-    if (view.mode === 2) camera.lookAt(eyeAt);
+    // do not sit inside a wall to show you your own back
+    viewCam.position.copy(pushOutCopy(want, 0.5, player.pos.y));
+    viewCam.lookAt(eyeAt);
   }
+  viewCam.updateProjectionMatrix();
   // whichever way you are looking, the gun in your hands is only drawn in first
   const heldVm = viewmodels[curSlot()?.id];
   if (heldVm) heldVm.visible = view.mode === 0;
@@ -7319,6 +7462,11 @@ function movePlayer(dt) {
    * follows you about, wearing whatever skin you have equipped.
    */
   if (view.mode !== 0 && player.alive) {
+    // a change of skin means a change of body
+    if (playerBody && bodySkinId !== wallet.equipped) {
+      scene.remove(playerBody);
+      playerBody = null;
+    }
     if (!playerBody) buildPlayerBody();
     playerBody.visible = true;
     playerBody.position.set(player.pos.x, player.pos.y, player.pos.z);
@@ -7675,6 +7823,24 @@ function updateZombies(dt) {
     g.position.y = z.y + (z.grounded ? Math.abs(Math.sin(z.phase * 0.5)) * 0.05 : 0);
     g.rotation.z = z.grounded ? Math.sin(z.phase * 0.5) * 0.06 : 0;
 
+    /*
+     * The rest of it moves too. Legs alone read as a mannequin sliding along:
+     * what sells a shamble is the weight going side to side above the hips,
+     * the shoulders rolling half a step behind, and the outstretched arms
+     * swinging loose because nothing is holding them steady any more. The
+     * hunch (body.rotation.x) is the pose and stays where it was set.
+     */
+    if (z.body) {
+      const roll = Math.sin(z.phase * 0.5 - 0.6);
+      z.body.rotation.y = roll * 0.11;
+      z.body.rotation.z = roll * 0.07;
+      const loose = Math.sin(z.phase + 0.9) * 0.1;
+      z.armL.rotation.x = z.armL.userData.rest + loose;
+      z.armR.rotation.x = z.armR.userData.rest - loose;
+      z.armL.rotation.z = 0.12 + roll * 0.06;
+      z.armR.rotation.z = -0.12 + roll * 0.06;
+    }
+
     // hit flash
     if (z.flash > 0) {
       z.flash = Math.max(0, z.flash - dt * 5);
@@ -7935,7 +8101,7 @@ function animate() {
   }
 
   if (composer) composer.render();
-  else renderer.render(scene, camera);
+  else renderer.render(scene, viewCam);
 }
 
 let loopFailed = false;
