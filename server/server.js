@@ -174,7 +174,8 @@ const CATALOGUE = {
   "gun:arcgunner": { fils: 80000, name: "Arc Gunner", grant: { entitlement: "gun:arcgunner" } },
   "gun:arcexploder": { fils: 100000, name: "Arc Exploder", grant: { entitlement: "gun:arcexploder" } },
   "gun:infinityarcer": { fils: 150000, name: "Infinity Arcer", grant: { entitlement: "gun:infinityarcer" } },
-  upgrade: { fils: 10000, name: "Start upgraded", grant: { entitlement: "upgrade" } },
+  // must match UPGRADE_COST in src/starter.js
+  upgrade: { fils: 100000, name: "Start upgraded", grant: { entitlement: "upgrade" } },
 
   // ── how many weapons you carry ──
   ...Object.fromEntries(

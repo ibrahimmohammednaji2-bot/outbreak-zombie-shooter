@@ -103,11 +103,12 @@ export const isRealMoney = (id) => gunCurrency(id) === "aed";
 export const isStarterGun = (id) => id in PRICES;
 
 /*
- * Dropping in already through the Upgrader. Real money, like the three
- * weapons above — it is worth more than any single gun, since it doubles
- * whatever you brought rather than handing you one more thing to bring.
+ * Dropping in already through the Upgrader. Real money, like the money
+ * weapons above, and priced with the dearest of them — it doubles whatever
+ * you brought rather than handing you one more thing to bring. The server's
+ * "upgrade" entry in server/server.js must say the same.
  */
-export const UPGRADE_COST = 100;
+export const UPGRADE_COST = 1000;
 export const UPGRADE_CURRENCY = "aed";
 /** The upgrade's price today. */
 export const upgradePrice = () => aedToday(UPGRADE_COST);
