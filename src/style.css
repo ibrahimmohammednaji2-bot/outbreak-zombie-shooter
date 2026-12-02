@@ -1160,6 +1160,10 @@ button.ghost:hover {
 }
 
 #touch.hidden { display: none; }
+/* only while playing: the main screen is see-through, so without this the
+   buttons sat on top of the menu before a game had started. The HUD is
+   hidden whenever you are not in a game, and the buttons go with it. */
+#hud.hidden ~ #touch { display: none; }
 #touch > * { pointer-events: auto; }
 
 /* the stick rests in the corner, and moves to where the left thumb lands */
@@ -1356,6 +1360,33 @@ body.touch #prompt { bottom: 136px; }
 /* ── shop ────────────────────────────────────────────────────── */
 
 #account-box { top: 92px; }
+
+/* which device and which language: small, in the free bottom-left corner.
+   Unstyled, the two buttons took the full-size button padding and sat
+   jammed in the top corner over the title */
+#device-line {
+  position: absolute;
+  left: 30px;
+  bottom: 30px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+  white-space: nowrap;
+}
+#device-line b { color: #fff; }
+#device-line button {
+  margin-inline-start: 6px;
+  padding: 6px 12px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  border-color: rgba(255, 255, 255, 0.3);
+  color: rgba(255, 255, 255, 0.85);
+}
+#device-line button:hover { background: #fff; color: #10131a; }
+
+html[lang="ar"] #device-line { direction: rtl; }
+
+/* the key list is for a keyboard; on a tablet it only covers the screen */
+body.touch #lobby-title small { display: none; }
 
 #shop-btn {
   position: absolute;
@@ -1819,4 +1850,3 @@ html[lang="ar"] .tbtn { font-size: 10px; }
 html[lang="ar"] .tslot small { font-size: 9px; }
 /* numbers and the ammo count keep reading left to right */
 html[lang="ar"] :is(#ammo, #hud-top b, #health-text, #fps) { direction: ltr; unicode-bidi: isolate; }
-#lang-switch { margin-inline-start: 6px; }
