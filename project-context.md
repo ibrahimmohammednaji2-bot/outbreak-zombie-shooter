@@ -126,12 +126,53 @@ feature, never like a startup crash.
   trigger, so they apply on a tablet as well as with a mouse.
 - Points: 10 a hit, 60 a kill, 130 for a knife kill, doubled by the drop.
 
+### Arabic
+
+- **English or Arabic is chosen in Settings (Language) or by the button on
+  the main screen's top line**, saved as `za:lang`. The game still writes all
+  its text in English: `src/i18n.js` watches the page and swaps each piece of
+  English for Arabic as it appears, from the table in `src/i18n-ar.js`, and
+  puts the English back when switched. Do not scatter translation calls
+  through `main.js` — add the phrase to the table.
+- The table has whole phrases (matched ignoring case and spacing) and
+  patterns with `{}` holes for text built from parts; a hole is translated
+  too if the table knows it. Use `{#}` for a hole that is only ever a
+  number: a free `{}` is lazy but still stretches to the end of the line,
+  so "…for {}s" swallowed the next power effect up to its "s". Lines joined
+  with " · " or " — " go part by part; lists ("a, b and c") only when every
+  part is known, trying each "and" and rejoining comma pieces, because a
+  power effect can hold its own ("no spread and no recoil", "kills every
+  zombie on the map, for 400 points"). Answers are cached.
+- After touching the table, run every skin's name, power and description
+  through `translate()` — all 140 must come back non-null.
+- Names are Arabic too: skins and powers are generated from their parts in
+  `i18n-ar.js` (`SKIN_FIRST`, `SKIN_ROLE`, `POWER_*`), weapons and VIP tiers
+  are listed. Mark anything that must never be translated with `data-no-tr`.
+- In Arabic, `html[lang="ar"]` turns every letter-spacing off (it pulls
+  Arabic letters apart) and makes the text-heavy screens read right to left;
+  the HUD numbers and the ammo stay left to right. After adding screens or
+  text, crawl every screen in Arabic and list the Latin text still showing.
+
 ### Money and trust
 
 The server treats coins and free skins from the client as advisory, and
-**ignores entitlements entirely**. The only code path that may grant a paid
-item is the Stripe webhook, after Stripe confirms payment. Never add an
-endpoint that lets the browser assert ownership.
+**ignores entitlements entirely**. The only code paths that may grant a paid
+item are the two webhooks, after the payment company confirms payment, and
+both go through `grantOrder()`. Never add an endpoint that lets the browser
+assert ownership.
+
+- **Paddle is the provider** (no UAE trade licence, so Stripe is closed; the
+  owner wanted an online wallet, and Paddle pays out to Payoneer). The server
+  opens each Paddle transaction itself — non-catalog USD price at the 3.6725
+  peg — and records it in `db.pending`; the Paddle webhook grants only a
+  pending transaction, for the same account and item, at the same price.
+  Without that list a checkout opened with a cheap price and our item in its
+  `custom_data` would be honoured. Stripe still works if `PADDLE_API_KEY` is
+  unset. Coin and counted token packs are refused under Paddle (it forbids
+  virtual currency) unless `PADDLE_ALLOW_CURRENCY=1`.
+- The page opens Paddle's overlay over the game (`openPaddle` in `pay.js`)
+  and on `checkout.completed` fires `za:paid`, which runs the same claim
+  retries as a return from Stripe.
 
 ### Honesty in the UI
 
@@ -192,6 +233,17 @@ lives in `src/gfx/`. `main.js` owns the game; these own the picture.
   Resizing the old targets in place crashed the tab on the Intel GPU here.
 - **`offer.js` is shared with `server/server.js`.** Keep it free of browser
   APIs: it is the only reason the price shown is the price charged.
+- **Super Low is the game as it looked before the graphics upgrade**, asked
+  for by name after the upgrade ran at 6–15 fps on his Intel UHD 620. It is
+  `gfx.retro` on top of level 0 — not a fifth level, so saved levels keep
+  their numbers — and `preset()` returns `RETRO`. A map built under it uses
+  flat Lambert + grain materials (`setRetroSurfaces`), three-cone trees
+  (`retroCrown`), the old gradient sky, ground and lights, no foliage, no post
+  and no tone mapping; zombies are the old block zombie (`buildBlocky` in
+  `humanoid.js`) on the same skeleton and rig, so animation, hitboxes, the
+  knife cut, crawlers and the four uniforms all still work. About 116k
+  triangles a frame against 890k on Low. **Do not change the other four
+  presets** — he was explicit. The map look switches at the next map build.
 - Quality presets are in `quality.js`, saved as `za:gfx` (the FPS counter's
   on/off rides along as `gfx.fps`). For headless runs
   set `{"level":2,"texture":128,"msaa":0}` — software WebGL takes minutes to

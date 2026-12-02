@@ -361,15 +361,70 @@ export const TILE_METRES = { concrete: 4, plaster: 4, brick: 4, planks: 4, bark:
 
 const cacheMats = new Map();
 
+/*
+ * Super Low: the materials the game had before the baked surfaces — flat
+ * Lambert in the prop's colour over a grey grain with a darker border, which
+ * is what let one block be told from the next. Set before a map is built.
+ */
+let retro = false;
+export function setRetroSurfaces(on) {
+  retro = !!on;
+}
+let grainTex = null;
+function grainTexture() {
+  if (grainTex) return grainTex;
+  const size = 128; // it is grain, not a photograph
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, size, size);
+  for (let i = 0; i < 2600; i++) {
+    const k = 200 + Math.random() * 55;
+    g.fillStyle = `rgba(${k | 0},${k | 0},${k | 0},0.5)`;
+    g.fillRect(Math.random() * size, Math.random() * size, 1.6, 1.6);
+  }
+  for (let i = 0; i < 26; i++) {
+    const x = Math.random() * size;
+    g.strokeStyle = `rgba(150,150,150,${0.06 + Math.random() * 0.12})`;
+    g.lineWidth = 1 + Math.random() * 3;
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x + (Math.random() - 0.5) * 12, size);
+    g.stroke();
+  }
+  const grad = g.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0, "rgba(255,255,255,0.10)");
+  grad.addColorStop(1, "rgba(0,0,0,0.10)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, size, size);
+  g.strokeStyle = "rgba(0,0,0,0.34)";
+  g.lineWidth = 4;
+  g.strokeRect(0, 0, size, size);
+  g.strokeStyle = "rgba(0,0,0,0.13)";
+  g.lineWidth = 2;
+  g.strokeRect(3, 3, size - 6, size - 6);
+  grainTex = new THREE.CanvasTexture(c);
+  grainTex.wrapS = grainTex.wrapT = THREE.RepeatWrapping;
+  grainTex.colorSpace = THREE.SRGBColorSpace;
+  return grainTex;
+}
+
 /**
  * A material for a prop colour. Shared by every prop of that colour, so a
  * merged map still draws in a handful of calls.
  */
 export function materialFor(hex, shape = "box", opts = {}) {
   const kind = opts.kind ?? kindFor(hex, shape);
-  const key = `${hex}:${kind}:${opts.vertexColors ? 1 : 0}`;
+  const key = `${hex}:${kind}:${opts.vertexColors ? 1 : 0}:${retro ? 1 : 0}`;
   let m = cacheMats.get(key);
   if (m) return m;
+  if (retro) {
+    m = new THREE.MeshLambertMaterial({ color: hex, map: grainTexture(), vertexColors: !!opts.vertexColors });
+    m.userData.kind = kind; // still metal, wood or stone to a bullet
+    cacheMats.set(key, m);
+    return m;
+  }
   const set = sets.get(kind);
   m = new THREE.MeshStandardMaterial({
     color: hex,

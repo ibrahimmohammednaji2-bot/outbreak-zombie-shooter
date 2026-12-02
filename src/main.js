@@ -19,8 +19,9 @@ import {
   groundGeometry,
   groundKind,
   teach,
+  setRetroSurfaces,
 } from "./gfx/surfaces.js";
-import { gfx, saveGfx, preset, QUALITY_NAMES } from "./gfx/quality.js";
+import { gfx, saveGfx, preset, QUALITY_NAMES, qualityName } from "./gfx/quality.js";
 import { createFoliage, wind } from "./gfx/foliage.js";
 import { createFx } from "./gfx/fx.js";
 import {
@@ -44,6 +45,7 @@ import {
   soundKind,
 } from "./audio.js";
 import { inputPrefs, FIRE_MODES, SENS, setSensitivity, setFireMode, setAutoShoot } from "./input-prefs.js";
+import * as i18n from "./i18n.js";
 import {
   buildWeaponModel,
   buildArms,
@@ -1451,6 +1453,9 @@ function buildComposer() {
   post.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
   post.setConfig(cfg);
   composer = post;
+  // Super Low draws the way the game first did, with no film curve on the colours
+  renderer.toneMapping = cfg.retro ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = cfg.retro ? 1 : frameState.exposure ?? 1.05;
   // the shadow map follows the preset too
   if (moonLight) {
     moonLight.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
@@ -3316,6 +3321,9 @@ function buildMap(def) {
   for (const sink of [def.boxes, def.marks, def.lava]) {
     if (Array.isArray(sink)) sink.length = 0;
   }
+  // Super Low builds the map the way the game first did: flat materials, cone trees
+  const retro = !!preset().retro;
+  setRetroSurfaces(retro);
   const builtProps = typeof def.props === "function" ? def.props() : def.props;
   lightsUsed = 0;
   lavaPools.length = 0;
@@ -3343,7 +3351,8 @@ function buildMap(def) {
   const look = skyLookFor(def);
   mapLook = look;
   sky.set(look);
-  scene.background = new THREE.Color(look.horizon);
+  scene.background = retro ? retroSky(def.sky, def.ground) : new THREE.Color(look.horizon);
+  sky.dome.visible = !retro;
   scene.environment = sky.bakeEnvironment(renderer);
   // the night sky is dim, so it is turned up as a fill rather than left as a mirror
   scene.environmentIntensity = look.day ? 1.0 : 2.5;
@@ -3354,19 +3363,25 @@ function buildMap(def) {
   frameState.moonDir.copy(sky.moonDir);
   frameState.moonCol.setHex(look.moon).multiplyScalar(look.day ? 1.4 : 0.9);
   frameState.exposure = look.day ? 1.0 : 1.45;
-  renderer.toneMappingExposure = frameState.exposure;
+  renderer.toneMappingExposure = retro ? 1 : frameState.exposure;
   frameState.rays = look.day ? 0.5 : 1;
   frameState.grade = def.grade ?? (look.day ? "town" : gradeFor(def));
   syncFog();
 
-  mapGroup.add(new THREE.HemisphereLight(look.day ? 0x9ab4d8 : 0x40557a, look.day ? 0x4a4236 : 0x1a1612, look.day ? 0.9 : 0.85));
+  mapGroup.add(
+    retro
+      ? new THREE.HemisphereLight(0x3d5273, 0x0a0d12, 0.9) // the old sky light
+      : new THREE.HemisphereLight(look.day ? 0x9ab4d8 : 0x40557a, look.day ? 0x4a4236 : 0x1a1612, look.day ? 0.9 : 0.85),
+  );
 
   /*
    * One light from the sky, casting shadows round wherever you are rather
    * than across the whole map: the same shadow map spread over a box the size
    * of the play area was a metre to a texel, which is why shadows were blobs.
    */
-  const moon = new THREE.DirectionalLight(look.moon, (look.day ? 3.2 : 2.8) * def.light);
+  const moon = retro
+    ? new THREE.DirectionalLight(0xa8c0e0, def.light) // and the old moon
+    : new THREE.DirectionalLight(look.moon, (look.day ? 3.2 : 2.8) * def.light);
   moon.castShadow = true;
   const size = preset().shadowSize;
   moon.shadow.mapSize.set(size, size);
@@ -3380,10 +3395,15 @@ function buildMap(def) {
   moonLight = moon;
 
   const gk = groundKind(def.ground);
-  const floor = new THREE.Mesh(
-    groundGeometry(HALF, gk),
-    groundMaterial(def.ground, HALF, { kind: gk, wet: look.day ? 0.25 : 0.65, mossAmt: gk === "earth" ? 0.5 : 0 }),
-  );
+  const floor = retro
+    ? new THREE.Mesh(
+        new THREE.PlaneGeometry(HALF * 2, HALF * 2),
+        new THREE.MeshStandardMaterial({ map: retroGround(def.ground), roughness: 0.96 }),
+      )
+    : new THREE.Mesh(
+        groundGeometry(HALF, gk),
+        groundMaterial(def.ground, HALF, { kind: gk, wet: look.day ? 0.25 : 0.65, mossAmt: gk === "earth" ? 0.5 : 0 }),
+      );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   mapGroup.add(floor);
@@ -3446,7 +3466,9 @@ function buildMap(def) {
   for (const p of builtProps) {
     // a tree's crown is foliage, not geometry: collected and grown below
     if (p.t === "canopy") {
-      canopies.push(p);
+      // on Super Low it is the old three stacked cones, built here with the rest
+      if (retro) builtProps.push(...retroCrown(p));
+      else canopies.push(p);
       continue;
     }
     const src = p.t === "cyl" ? UNIT_CYL : p.t === "cone" ? UNIT_CONE : UNIT_BOX;
@@ -3632,7 +3654,78 @@ function buildMap(def) {
   buildBus();
   spawnGhosts();
   buildGrid(); // everything is placed — index it for fast lookups
-  growFoliage(def, canopies, gk);
+  if (retro) {
+    // no grass, no leaves, no bushes: the old game had none
+    foliage?.dispose();
+    foliage = null;
+  } else growFoliage(def, canopies, gk);
+}
+
+/* ── Super Low: the map pieces the game had before the graphics upgrade ── */
+
+/* A tree's crown as three stacked cones, the way every tree used to be drawn. */
+function retroCrown(c) {
+  const s = c.rad / 2.4;
+  const h = c.h;
+  const mid = new THREE.Color(c.colour).multiplyScalar(0.85).getHex();
+  return [
+    { ...cone(c.x, c.z, 2.4 * s, 3.5 * s, c.colour, h * 0.66), tilt: c.lean },
+    { ...cone(c.x, c.z, 1.8 * s, 2.9 * s, mid, h * 1.26), tilt: c.lean },
+    { ...cone(c.x, c.z, 1.1 * s, 2.2 * s, c.colour, h * 1.86), tilt: c.lean },
+  ];
+}
+
+/* The old sky: a gradient, darker overhead, taking a little of the ground's colour at the horizon. */
+const retroSkies = new Map();
+function retroSky(skyHex, groundHex) {
+  const key = `${skyHex}:${groundHex}`;
+  if (retroSkies.has(key)) return retroSkies.get(key);
+  const c = document.createElement("canvas");
+  c.width = 4; // it only varies vertically, so it needs no width
+  c.height = 256;
+  const g = c.getContext("2d");
+  const top = new THREE.Color(skyHex).multiplyScalar(0.55);
+  const mid = new THREE.Color(skyHex);
+  const low = new THREE.Color(skyHex).lerp(new THREE.Color(groundHex), 0.45);
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, `#${top.getHexString()}`);
+  grad.addColorStop(0.55, `#${mid.getHexString()}`);
+  grad.addColorStop(1, `#${low.getHexString()}`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  retroSkies.set(key, tex);
+  return tex;
+}
+
+/* The old ground: the map's colour, flecked, with a darker edge every tile. */
+const retroGrounds = new Map();
+function retroGround(hex) {
+  const key = `${hex}:${HALF}`;
+  if (retroGrounds.has(key)) return retroGrounds.get(key);
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d");
+  const base = new THREE.Color(hex);
+  const rgb = (k) => `${(base.r * 255 * k) | 0},${(base.g * 255 * k) | 0},${(base.b * 255 * k) | 0}`;
+  g.fillStyle = `rgb(${rgb(1)})`;
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 5200; i++) {
+    g.fillStyle = `rgba(${rgb(0.8 + Math.random() * 0.45)},${Math.random() * 0.6})`;
+    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  g.strokeStyle = "rgba(0,0,0,0.5)";
+  g.lineWidth = 3;
+  g.strokeRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.repeat.set(HALF, HALF);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  retroGrounds.set(key, tex);
+  return tex;
 }
 
 /*
@@ -4117,7 +4210,10 @@ const ZOMBIE_BUILD = {
 function buildZombie(kind) {
   const r = Math.random();
   const build = ZOMBIE_BUILD[kind] ?? (r < 0.62 ? "lean" : r < 0.82 ? "heavy" : "slim");
-  const rig = createHumanoid({ build, look: zombieLook(kind) });
+  // Super Low brings back the old block zombie, on the same skeleton and the same rig
+  const rig = preset().retro
+    ? createHumanoid({ blocky: { kind } })
+    : createHumanoid({ build, look: zombieLook(kind) });
   // the Marksman blends into the treeline until it fires
   if (kind === "marksman") rig.uniforms.uOpacity.value = 0.45;
   return { group: rig.group, rig, torso: rig.torso, head: rig.head, mats: [], flashMats: [] };
@@ -9325,9 +9421,13 @@ function settingsHtml() {
       ${toggle("autoshoot", inputPrefs.autoShoot, "AUTO SHOOT", "Goes with either mode: look at a zombie and the gun fires by itself.")}
     </div>
     <div class="panel-label">GRAPHICS</div>
-    <div class="opt-grid small">
+    <div class="opt-grid small gfx-grid">
+      <button class="opt ${gfx.retro ? "on" : ""}" data-gfx="-1">
+        <span class="t">SUPER LOW</span>
+        <span class="s">${gfxBlurb(-1)}</span>
+      </button>
       ${QUALITY_NAMES.map(
-        (n, i) => `<button class="opt ${gfx.level === i ? "on" : ""}" data-gfx="${i}">
+        (n, i) => `<button class="opt ${!gfx.retro && gfx.level === i ? "on" : ""}" data-gfx="${i}">
           <span class="t">${n.toUpperCase()}</span>
           <span class="s">${gfxBlurb(i)}</span>
         </button>`,
@@ -9340,6 +9440,13 @@ function settingsHtml() {
     <div class="panel-label">SOUND</div>
     <div class="opt-grid small" style="grid-template-columns:1fr">
       ${toggle("sfx", audioPrefs.sfx, "SOUND EFFECTS", "Guns, zombies, footsteps, the wind at night.")}
+    </div>
+    <div class="panel-label">LANGUAGE</div>
+    <div class="opt-grid small" style="grid-template-columns:1fr 1fr">
+      ${i18n.LANGS.map(
+        // each language is named in itself, so it is never translated
+        (l) => `<button class="opt ${i18n.lang === l.id ? "on" : ""}" data-lang="${l.id}"><span class="t" data-no-tr>${l.name}</span></button>`,
+      ).join("")}
     </div>`;
 }
 
@@ -9351,6 +9458,11 @@ function handleSettingsClick(el) {
   }
   if (el.dataset.fire) {
     setFireMode(el.dataset.fire);
+    return true;
+  }
+  if (el.dataset.lang) {
+    i18n.setLang(el.dataset.lang);
+    renderDeviceLine();
     return true;
   }
   const k = el.dataset.toggle;
@@ -9397,7 +9509,7 @@ function tickFps() {
   if (span >= 0.5) {
     const el = $("fps");
     const rate = fpsMeter.frames / span;
-    if (el) el.textContent = `${rate < 10 ? rate.toFixed(1) : Math.round(rate)} FPS · ${QUALITY_NAMES[gfx.level].toUpperCase()}`;
+    if (el) el.textContent = `${rate < 10 ? rate.toFixed(1) : Math.round(rate)} FPS · ${qualityName().toUpperCase()}`;
     fpsMeter.frames = 0;
     fpsMeter.since = now;
   }
@@ -9406,6 +9518,7 @@ syncFpsCounter();
 
 // a function, not a const: renderPanel can run before this line has been reached
 function gfxBlurb(i) {
+  if (i < 0) return "The original look: blocks, cone trees, no effects. Fastest.";
   return [
     "No post effects. For older tablets.",
     "Bloom, fog, depth of field.",
@@ -9416,6 +9529,10 @@ function gfxBlurb(i) {
 
 /* Change the graphics preset live: resolution, shadows, textures, the post chain. */
 function setGraphics(level) {
+  // -1 is Super Low: Low underneath, with the old look on top
+  const wasRetro = !!gfx.retro;
+  gfx.retro = level < 0;
+  level = Math.max(0, level);
   gfx.level = level;
   saveGfx();
   setBodyDetail(preset().body);
@@ -9424,7 +9541,9 @@ function setGraphics(level) {
   buildComposer();
   foliage?.setQuality(level);
   fx.setQuality(level);
-  toast(`GRAPHICS: ${QUALITY_NAMES[level].toUpperCase()}`);
+  // the map is built in one look or the other, so a change mid-game shows from the next one
+  const midGame = !inLobby && wasRetro !== gfx.retro;
+  toast(`GRAPHICS: ${qualityName().toUpperCase()}${midGame ? " — THE MAP CHANGES NEXT GAME" : ""}`);
 }
 
 ui.lobbyPanel.addEventListener("input", handleSettingsInput);
@@ -9816,7 +9935,8 @@ function renderDeviceLine() {
   const el = $("device-line");
   if (!el) return;
   el.innerHTML = `Playing on <b>${touchMode ? "iPad / tablet" : "laptop"}</b> —
-    <button id="device-change">change</button>`;
+    <button id="device-change">change</button>
+    <button id="lang-switch" data-no-tr>${i18n.lang === "ar" ? "English" : "العربية"}</button>`;
 }
 
 function askDevice() {
@@ -10066,6 +10186,12 @@ if (saved) {
 
 document.body.addEventListener("click", (e) => {
   if (e.target.closest("#device-change")) askDevice();
+  // one tap between English and Arabic, from the main screen
+  if (e.target.closest("#lang-switch")) {
+    i18n.setLang(i18n.lang === "ar" ? "en" : "ar");
+    renderDeviceLine();
+    renderPanel();
+  }
 });
 
 /* ── shop, tokens and revives ────────────────────────────────── */
@@ -10799,5 +10925,10 @@ lobbyScene.environment = createSky().bakeEnvironment(renderer);
 
 // back from Stripe? Ask a few times; otherwise just once, for anything bought elsewhere
 void syncPurchases(returnedFromCheckout() ? 6 : 0);
+// Paddle's checkout closes over the game instead: ask the same way when it says it is done
+addEventListener("za:paid", () => void syncPurchases(8));
+
+// the page is built: put it in the saved language, and keep it there as it changes
+i18n.startI18n();
 
 window.__started = true;

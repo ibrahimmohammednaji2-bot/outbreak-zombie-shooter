@@ -7,7 +7,8 @@
  * What it is for:
  *   • real accounts, so progress lives on the server rather than in a browser
  *   • entitlements, so a paid skin cannot be granted by editing the page
- *   • checkout + webhook, so money is confirmed by Stripe and not by the client
+ *   • checkout + webhook, so money is confirmed by the payment company (Paddle
+ *     or Stripe) and not by the client
  *
  * The rule that shapes all of it: never trust the browser. The game may ask
  * "what do I own?" but it may never say "I own this now".
@@ -57,6 +58,60 @@ const PORT = process.env.PORT ?? 8787;
 const STRIPE_SECRET = process.env.STRIPE_SECRET ?? "";
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET ?? "";
 const SITE_URL = process.env.SITE_URL ?? "http://localhost:4173";
+
+/*
+ * Paddle, for selling without a UAE trade licence.
+ *
+ * Stripe in the UAE only takes holders of a trade licence or freelancer
+ * permit. Paddle is a merchant of record: it is the seller in law, it handles
+ * the tax, and it pays out monthly to a bank or a Payoneer wallet — so one
+ * adult with an ID can sell. Set PADDLE_API_KEY and it is the one used.
+ *
+ *   PADDLE_API_KEY         Developer tools → Authentication → API keys (secret)
+ *   PADDLE_CLIENT_TOKEN    the same page, client-side token (public; sent to the page)
+ *   PADDLE_WEBHOOK_SECRET  Developer tools → Notifications → the destination's secret key
+ *   PADDLE_ENV             "sandbox" to test with fake cards, "production" for money
+ *
+ * Paddle has no AED, so prices are charged in US dollars at the dirham's peg:
+ * the amount is the same, only the label differs.
+ */
+const PADDLE_API_KEY = process.env.PADDLE_API_KEY ?? "";
+const PADDLE_CLIENT_TOKEN = process.env.PADDLE_CLIENT_TOKEN ?? "";
+const PADDLE_WEBHOOK_SECRET = process.env.PADDLE_WEBHOOK_SECRET ?? "";
+const PADDLE_ENV = process.env.PADDLE_ENV === "production" ? "production" : "sandbox";
+const PADDLE_API =
+  process.env.PADDLE_API_BASE ?? (PADDLE_ENV === "production" ? "https://api.paddle.com" : "https://sandbox-api.paddle.com");
+const PROVIDER = String(process.env.PAY_PROVIDER ?? (PADDLE_API_KEY ? "paddle" : "stripe")).toLowerCase();
+const AED_PER_USD = 3.6725; // the dirham is pegged to the dollar at this rate
+/*
+ * Paddle will not sell virtual currency or stored value, so coin packs and
+ * counted revive tokens stay off until Paddle says yes in writing — then set
+ * PADDLE_ALLOW_CURRENCY=1. Weapons, skins, VIP and the rest are one-off unlocks.
+ */
+const PADDLE_ALLOW_CURRENCY = process.env.PADDLE_ALLOW_CURRENCY === "1";
+const isVirtualCurrency = (item) => item.startsWith("coins:") || /^pack:t\d+$/.test(item);
+
+/** Why this server cannot take a payment right now, or null when it can. */
+function notSellable() {
+  if (PROVIDER === "paddle") {
+    if (!PADDLE_API_KEY) return "No Paddle API key configured on the server yet.";
+    if (!PADDLE_CLIENT_TOKEN) return "No Paddle client-side token configured on the server yet.";
+    if (!PADDLE_WEBHOOK_SECRET) return "The Paddle webhook secret is not configured, so a payment could not be confirmed.";
+  } else {
+    if (!STRIPE_SECRET) return "No payment key configured on the server yet.";
+    // a payment that can never be confirmed is a payment that can never be granted
+    if (!STRIPE_WEBHOOK_SECRET) return "The Stripe webhook signing secret is not configured, so a payment could not be confirmed.";
+  }
+  /*
+   * Refusing to sell rather than selling something we might lose the record
+   * of. Without a mounted volume this container's disk is wiped on the next
+   * deploy, taking every purchase with it.
+   */
+  if (!STORAGE_IS_PERSISTENT) {
+    return "This server has no permanent storage, so a purchase could be lost. Mount a volume and set DATA_FILE before taking payments.";
+  }
+  return null;
+}
 
 // what real money buys, in fils/cents of AED
 /*
@@ -177,7 +232,7 @@ function load() {
   try {
     return JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
   } catch {
-    return { users: {}, sessions: {}, orders: {} };
+    return { users: {}, sessions: {}, orders: {}, pending: {} };
   }
 }
 
@@ -188,6 +243,37 @@ function save(db) {
 }
 
 let db = load();
+// files written before Paddle have no list of payments waiting to be confirmed
+db.orders ??= {};
+db.pending ??= {};
+
+/*
+ * Hand over what an order bought, once. Both webhooks end here, so the rules
+ * cannot drift apart: `db.orders[orderId]` is the whole of the duplicate
+ * protection — payment companies retry a webhook they did not get a 200 from,
+ * and without it a retry would top the purse up twice for one payment.
+ */
+function grantOrder(orderId, id, item, skinId) {
+  const user = db.users[id];
+  const entry = CATALOGUE[item];
+  if (!user || !entry || db.orders[orderId]) return false;
+  const isSkin = item === "special" || item === "op";
+  // a skin is sold by rarity, so the one granted must be of that rarity
+  if (isSkin && !validSkinFor(item, skinId)) {
+    console.warn(`order ${orderId}: skin ${skinId} does not match ${item}`);
+    return false;
+  }
+  db.orders[orderId] = { user: id, item, at: Date.now() };
+  if (entry.grant.coins) user.coins = (user.coins ?? 0) + entry.grant.coins;
+  if (entry.grant.tokens) user.tokens = (user.tokens ?? 0) + entry.grant.tokens;
+  if (entry.grant.entitlement) {
+    const owned = isSkin ? `skin:${skinId}` : entry.grant.entitlement;
+    if (!user.entitlements.includes(owned)) user.entitlements.push(owned);
+  }
+  save(db);
+  console.log(`granted ${entry.name} to ${id} (order ${orderId})`);
+  return true;
+}
 
 /* ── passwords ───────────────────────────────────────────────── */
 
@@ -315,30 +401,8 @@ async function handle(req, res, url) {
   if (url.pathname === "/api/checkout" && req.method === "POST") {
     const auth = userFrom(req);
     if (!auth) return send(res, 401, { error: "Sign in first." });
-    if (!STRIPE_SECRET) {
-      return send(res, 501, {
-        error: "No payment key configured on the server yet.",
-      });
-    }
-    // a payment that can never be confirmed is a payment that can never be
-    // granted: without the webhook secret, do not take the money
-    if (!STRIPE_WEBHOOK_SECRET) {
-      return send(res, 501, {
-        error: "The Stripe webhook signing secret is not configured, so a payment could not be confirmed.",
-      });
-    }
-    /*
-     * Refusing to sell rather than selling something we might lose the record
-     * of. Without a mounted volume this container's disk is wiped on the next
-     * deploy, taking every purchase with it.
-     */
-    if (!STORAGE_IS_PERSISTENT) {
-      return send(res, 501, {
-        error:
-          "This server has no permanent storage, so a purchase could be lost. " +
-          "Mount a volume and set DATA_FILE before taking payments.",
-      });
-    }
+    const blocked = notSellable();
+    if (blocked) return send(res, 501, { error: blocked });
 
     const { item, skinId } = JSON.parse(await readBody(req));
     const entry = CATALOGUE[item];
@@ -352,6 +416,47 @@ async function handle(req, res, url) {
     }
     if (entry.grant.entitlement && auth.user.entitlements.includes(entry.grant.entitlement) && !(item === "special" || item === "op")) {
       return send(res, 400, { error: "You already own that." });
+    }
+
+    const isSkin = item === "special" || item === "op";
+
+    /*
+     * Paddle: the server opens the transaction itself, with the price from the
+     * table, and the page only shows Paddle's checkout for it. The transaction
+     * is written down as pending, and the webhook grants nothing that is not
+     * on that list — so a checkout someone opened on their own, with a cheap
+     * price and our item's name in it, is never honoured.
+     */
+    if (PROVIDER === "paddle") {
+      if (isVirtualCurrency(item) && !PADDLE_ALLOW_CURRENCY) {
+        return send(res, 400, { error: "Coin and token packs cannot be bought with money yet. Weapons, skins and VIP can." });
+      }
+      const cents = Math.round(filsToday(entry) / AED_PER_USD);
+      const r = await fetch(`${PADDLE_API}/transactions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${PADDLE_API_KEY}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          items: [
+            {
+              quantity: 1,
+              price: {
+                name: entry.name,
+                description: `Zombie Attack — ${entry.name}`,
+                unit_price: { amount: String(cents), currency_code: "USD" },
+                product: { name: `Zombie Attack — ${entry.name}`, tax_category: "standard" },
+              },
+            },
+          ],
+          custom_data: { user: auth.name, item, skinId: isSkin ? String(skinId) : "" },
+        }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok || !out.data?.id) return send(res, 502, { error: out.error?.detail ?? "Paddle refused." });
+      db.pending[out.data.id] = { user: auth.name, item, skinId: isSkin ? String(skinId) : "", cents, at: Date.now() };
+      save(db);
+      return send(res, 200, {
+        paddle: { transactionId: out.data.id, token: PADDLE_CLIENT_TOKEN, environment: PADDLE_ENV },
+      });
     }
 
     // Price is taken from the table above, never from the request — otherwise
@@ -418,57 +523,65 @@ async function handle(req, res, url) {
     const event = JSON.parse(raw.toString());
     if (event.type === "checkout.session.completed") {
       const s = event.data.object;
-      const id = String(s.metadata?.user ?? "");
-      const user = db.users[id];
-      const entry = CATALOGUE[s.metadata?.item];
-      /*
-       * `!db.orders[s.id]` is the whole of the duplicate protection, and it
-       * matters more now that coins are on the list: Stripe retries a webhook
-       * it did not get a 200 from, and without this a retry would top the
-       * purse up twice for one payment.
-       */
-      if (user && entry && s.payment_status === "paid" && !db.orders[s.id]) {
-        db.orders[s.id] = { user: id, item: s.metadata.item, at: Date.now() };
+      if (s.payment_status === "paid") grantOrder(s.id, String(s.metadata?.user ?? ""), s.metadata?.item, s.metadata?.skinId);
+    }
+    return send(res, 200, { received: true });
+  }
 
-        if (entry.grant.coins) {
-          user.coins = (user.coins ?? 0) + entry.grant.coins;
-        }
-        if (entry.grant.tokens) {
-          user.tokens = (user.tokens ?? 0) + entry.grant.tokens;
-        }
-        if (entry.grant.entitlement) {
-          /*
-           * A skin is sold by rarity, so the thing granted is the particular
-           * skin that was being looked at, not the rarity itself. Everything
-           * else grants the id in the table.
-           */
-          const isSkin = s.metadata.item === "special" || s.metadata.item === "op";
-          // checked again here: the metadata came back from Stripe, but it was
-          // written by the checkout request, and a skin must match its rarity
-          if (isSkin && !validSkinFor(s.metadata.item, s.metadata.skinId)) {
-            console.warn(`order ${s.id}: skin ${s.metadata.skinId} does not match ${s.metadata.item}`);
-            save(db);
-            return send(res, 200, { received: true });
-          }
-          const owned = isSkin ? `skin:${s.metadata.skinId}` : entry.grant.entitlement;
-          if (!user.entitlements.includes(owned)) user.entitlements.push(owned);
-        }
+  // ── Paddle's webhook: the same rule, its own signature ──
+  if (url.pathname === "/api/webhook/paddle" && req.method === "POST") {
+    const raw = await readBody(req);
+    if (!PADDLE_WEBHOOK_SECRET) return send(res, 503, { error: "Webhook secret not configured." });
+    /*
+     * Paddle-Signature: ts=<unix seconds>;h1=<hex HMAC-SHA256 of "ts:body">.
+     * More than one h1 can arrive while a secret is being rotated.
+     */
+    const fields = String(req.headers["paddle-signature"] ?? "")
+      .split(";")
+      .map((p) => p.trim().split("="));
+    const ts = fields.find(([k]) => k === "ts")?.[1];
+    const sigs = fields.filter(([k]) => k === "h1").map(([, v]) => v ?? "");
+    if (!ts || !sigs.length) return send(res, 400, { error: "Bad signature." });
+    if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return send(res, 400, { error: "Stale signature." });
+    const expected = Buffer.from(crypto.createHmac("sha256", PADDLE_WEBHOOK_SECRET).update(`${ts}:${raw.toString()}`).digest("hex"));
+    const good = sigs.some((v) => {
+      const given = Buffer.from(v);
+      return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+    });
+    if (!good) return send(res, 400, { error: "Bad signature." });
 
-        save(db);
-        console.log(`granted ${entry.name} to ${id}`);
+    const event = JSON.parse(raw.toString());
+    if (event.event_type === "transaction.paid" || event.event_type === "transaction.completed") {
+      const t = event.data ?? {};
+      const pend = db.pending[t.id];
+      const cd = t.custom_data ?? {};
+      // only a transaction this server opened, unchanged, for the same account and item
+      const price = t.items?.[0]?.price?.unit_price?.amount;
+      const matches =
+        pend && cd.user === pend.user && cd.item === pend.item && (price === undefined || Number(price) === pend.cents);
+      if (matches && (t.status === "paid" || t.status === "completed")) {
+        if (grantOrder(t.id, pend.user, pend.item, pend.skinId)) {
+          delete db.pending[t.id];
+          save(db);
+        }
+      } else if (!pend && !db.orders[t.id]) {
+        console.warn(`paddle ${event.event_type} for ${t.id}: not a transaction this server opened, ignored`);
       }
     }
     return send(res, 200, { received: true });
   }
 
   if (url.pathname === "/api/health") {
+    const paddle = PROVIDER === "paddle";
     return send(res, 200, {
       ok: true,
       users: Object.keys(db.users).length,
-      payments: STRIPE_SECRET ? "configured" : "not configured",
-      webhook: STRIPE_WEBHOOK_SECRET ? "configured" : "not configured - nothing can be granted",
+      provider: paddle ? `paddle (${PADDLE_ENV})` : "stripe",
+      payments: (paddle ? PADDLE_API_KEY && PADDLE_CLIENT_TOKEN : STRIPE_SECRET) ? "configured" : "not configured",
+      webhook: (paddle ? PADDLE_WEBHOOK_SECRET : STRIPE_WEBHOOK_SECRET) ? "configured" : "not configured - nothing can be granted",
       storage: STORAGE_IS_PERSISTENT ? `persistent (${DB_FILE})` : "EPHEMERAL - purchases would be lost",
-      sellable: Boolean(STRIPE_SECRET && STRIPE_WEBHOOK_SECRET && STORAGE_IS_PERSISTENT),
+      sellable: notSellable() === null,
+      why: notSellable(),
     });
   }
 
@@ -486,5 +599,5 @@ http
   })
   .listen(PORT, () => {
     console.log(`Zombie Attack server on http://localhost:${PORT}`);
-    console.log(`payments: ${STRIPE_SECRET ? "configured" : "NOT configured"}`);
+    console.log(`payments: ${PROVIDER === "paddle" ? `paddle (${PADDLE_ENV})` : "stripe"} — ${notSellable() ?? "ready to sell"}`);
   });

@@ -1798,3 +1798,25 @@ body.touch #prompt { bottom: 136px; }
   body.touch #power-btn { bottom: 52px; }
   body.touch #prompt { bottom: 96px; }
 }
+
+/* five graphics choices in the pause menu, Super Low first */
+#pause-settings .opt-grid.small.gfx-grid { grid-template-columns: repeat(5, 1fr); }
+
+/* ── Arabic ──────────────────────────────────────────────────────
+ * Arabic letters join, so the game's wide letter-spacing — which is most of
+ * its look in English — would pull every word apart. It goes. The text-heavy
+ * screens read right to left; the HUD and the controls keep their places.
+ * The smallest labels grow a little: Arabic at eight pixels does not read.
+ */
+html[lang="ar"] body * { letter-spacing: 0 !important; }
+html[lang="ar"] :is(#lobby-panel, #pause-settings, #pause .panel, #dead .panel, #won .panel, #signin .panel, #device .panel,
+  #shop-body, #skins-list, #skins-detail, #starter-body, #account-box, #code-box, #lobby-title,
+  #lobby-buttons, .stack-btn, #prompt, #toast, #banner, #power-btn) { direction: rtl; }
+html[lang="ar"] :is(.stack-btn, .st-slot, .st-gun, .st-up, #lobby-panel, .opt, .pick-item, #pause-settings) { text-align: right; }
+html[lang="ar"] .panel-label { font-size: 11px; }
+html[lang="ar"] .opt .s { font-size: 11px; }
+html[lang="ar"] .tbtn { font-size: 10px; }
+html[lang="ar"] .tslot small { font-size: 9px; }
+/* numbers and the ammo count keep reading left to right */
+html[lang="ar"] :is(#ammo, #hud-top b, #health-text, #fps) { direction: ltr; unicode-bidi: isolate; }
+#lang-switch { margin-inline-start: 6px; }

@@ -1246,16 +1246,308 @@ const HB_PELVIS = new THREE.BoxGeometry(0.38, 0.26, 0.28);
 const HB_THIGH = new THREE.BoxGeometry(0.17, 0.44, 0.18);
 const HB_SHIN = new THREE.BoxGeometry(0.13, 0.42, 0.14);
 
+/* ═══════════════════════ Super Low: the old block zombie ═══════════════════════ */
+
+/*
+ * The zombie the game had before the sculpted bodies: boxes, balls and
+ * tapered limbs, flat-lit, with glowing eyes and torn clothes — the same
+ * pieces, at the same sizes, as the original `buildZombie`. Built on this
+ * file's skeleton so `anim.js` moves it exactly as it moves the sculpted
+ * ones, and given the same rig, so hitboxes, the knife's cut, the crawl and
+ * every uniform the game sets all work. About fifteen hundred triangles,
+ * where a sculpted body is fifteen to forty thousand.
+ *
+ * Every piece is rigid on one bone, so the two halves need no re-weighting
+ * when the body is cut: a piece on a lower bone is in the lower half.
+ */
+const BLOCK_LOOK = {
+  finisher: { skin: 0x6f7a68, shirt: 0x14161a, pants: 0x0d0f12 },
+  fat: { skin: 0x8aa06b, shirt: 0x9a8f6a, pants: 0x4a4030 },
+  bigdude: { skin: 0x6f8f5c, shirt: 0x5a4a3a, pants: 0x33291f },
+  reviver: { skin: 0x93a173, shirt: 0x6a3f5a, pants: 0x38243a },
+  marksman: { skin: 0x74855f, shirt: 0x3f4a34, pants: 0x2e3626 },
+  hopper: { skin: 0x7f9b63, shirt: 0x4a5a3a, pants: 0x2f3a26 },
+};
+const BLOCK_TONES = [0x7f9b63, 0x8aa06b, 0x6f8f5c, 0x93a173];
+const BLOCK_SHIRTS = [0xcfc3a4, 0xbdb191, 0xd6cdb2, 0xc2b79b];
+const BLOCK_PANTS = [0x4a3b2e, 0x554438, 0x3f342a];
+const BLOCK = { blood: 0x6e1a16, dark: 0x141a10, teeth: 0xd8d2bc, bone: 0xbdb49a, eye: 0xfff4c0 };
+
+const UNIT = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  ball: new THREE.SphereGeometry(0.5, 10, 7),
+  limb: new THREE.CylinderGeometry(0.42, 0.5, 1, 7),
+};
+
+/* Rotting skin, drawn once: mottling, dark patches and veins on white, so the colour shows through. */
+let rotTex = null;
+function rotTexture() {
+  if (rotTex) return rotTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d");
+  x.fillStyle = "#fff";
+  x.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 260; i++) {
+    x.fillStyle = `rgba(${(90 + Math.random() * 90) | 0},${(100 + Math.random() * 70) | 0},70,${0.05 + Math.random() * 0.12})`;
+    x.beginPath();
+    x.arc(Math.random() * 128, Math.random() * 128, 3 + Math.random() * 13, 0, 7);
+    x.fill();
+  }
+  for (let i = 0; i < 26; i++) {
+    x.fillStyle = `rgba(60,50,35,${0.16 + Math.random() * 0.2})`;
+    x.beginPath();
+    x.arc(Math.random() * 128, Math.random() * 128, 2 + Math.random() * 7, 0, 7);
+    x.fill();
+  }
+  x.strokeStyle = "rgba(70,60,80,0.3)";
+  for (let i = 0; i < 22; i++) {
+    let px = Math.random() * 128;
+    let py = Math.random() * 128;
+    x.lineWidth = 0.4 + Math.random() * 0.8;
+    x.beginPath();
+    x.moveTo(px, py);
+    for (let k = 0; k < 4; k++) {
+      px += (Math.random() - 0.5) * 22;
+      py += (Math.random() - 0.5) * 22;
+      x.lineTo(px, py);
+    }
+    x.stroke();
+  }
+  rotTex = new THREE.CanvasTexture(c);
+  rotTex.colorSpace = THREE.SRGBColorSpace;
+  rotTex.wrapS = rotTex.wrapT = THREE.RepeatWrapping;
+  return rotTex;
+}
+
+const _bm = new THREE.Matrix4();
+const _bq = new THREE.Quaternion();
+const _bp = new THREE.Vector3();
+const _bs = new THREE.Vector3();
+const _bd = new THREE.Vector3();
+const _bc = new THREE.Color();
+const Y_UP = new THREE.Vector3(0, 1, 0);
+
+function buildBlocky(opts = {}) {
+  const kind = opts.kind;
+  const special = BLOCK_LOOK[kind];
+  const pickB = (a) => a[(Math.random() * a.length) | 0];
+  const skin = special?.skin ?? pickB(BLOCK_TONES);
+  const shirt = special?.shirt ?? pickB(BLOCK_SHIRTS);
+  const pants = special?.pants ?? pickB(BLOCK_PANTS);
+
+  const halves = { upper: [], lower: [] };
+  /** One piece: a unit shape, placed by a matrix, rigid on one bone. */
+  const put = (shape, matrix, bone, colour, extra = {}) => {
+    const b = B[bone];
+    (LOWER_BONES.has(b) ? halves.lower : halves.upper).push({ shape, matrix: matrix.clone(), bone: b, colour, leg: extra.leg ?? 0, emit: extra.emit ?? 0 });
+  };
+  /** A piece at a point, axis-aligned. */
+  const at = (shape, c, size, bone, colour, extra) => {
+    _bm.compose(_bp.set(c[0], c[1], c[2]), _bq.identity(), _bs.set(size[0], size[1], size[2]));
+    put(shape, _bm, bone, colour, extra);
+  };
+  /** A piece stretched from a to b, `w` across and `d` deep. */
+  const seg = (shape, a, b, w, d, bone, colour, extra) => {
+    _bd.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const len = _bd.length();
+    _bq.setFromUnitVectors(Y_UP, _bd.normalize());
+    _bm.compose(_bp.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), _bq, _bs.set(w, len, d));
+    put(shape, _bm, bone, colour, extra);
+  };
+  const lerpP = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const J = (name) => BONE_DEFS[B[name]][2];
+
+  // ── legs: trousers to mid-shin, then bare green and bare feet ──
+  for (const s of ["L", "R"]) {
+    const hip = J("thigh" + s);
+    const knee = J("shin" + s);
+    const ankle = J("foot" + s);
+    const toe = BONE_DEFS[B["foot" + s]][3];
+    at("ball", hip, [0.28, 0.26, 0.28], "thigh" + s, pants);
+    seg("limb", hip, knee, 0.27, 0.29, "thigh" + s, pants);
+    at("ball", knee, [0.23, 0.2, 0.23], "shin" + s, pants, { leg: 1 });
+    const hem = lerpP(knee, ankle, 0.5);
+    seg("limb", knee, hem, 0.22, 0.24, "shin" + s, pants, { leg: 1 });
+    at("box", hem, [0.23, 0.07, 0.25], "shin" + s, pants, { leg: 1 }); // the torn hem
+    seg("limb", hem, lerpP(knee, ankle, 0.95), 0.2, 0.21, "shin" + s, skin, { leg: 1 }); // bare shin
+    at("box", [ankle[0], 0.05, (ankle[2] + toe[2]) / 2], [0.2, 0.1, 0.32], "foot" + s, skin, { leg: 1 });
+    at("box", [toe[0], 0.04, toe[2] + 0.04], [0.18, 0.05, 0.07], "foot" + s, skin, { leg: 1 }); // toes
+  }
+
+  // ── the body, from the hips up ──
+  at("box", [0, 0.93, 0], [0.46, 0.2, 0.3], "hips", pants);
+  at("box", [0, 0.95, 0], [0.5, 0.12, 0.3], "spine", skin); // the exposed midriff
+  at("box", [0, 0.99, 0], [0.64, 0.09, 0.37], "spine", shirt); // torn hem
+  at("box", [-0.2, 0.93, 0], [0.18, 0.1, 0.37], "spine", shirt);
+  at("box", [0.18, 0.92, 0], [0.16, 0.08, 0.37], "spine", shirt);
+  at("box", [0, 1.1, 0], [0.58, 0.24, 0.34], "spine", shirt);
+  at("box", [0, 1.32, 0], [0.62, 0.3, 0.36], "chest", shirt);
+  at("box", [0, 1.44, 0], [0.68, 0.13, 0.37], "chest", shirt); // shoulders
+  at("box", [0, 1.53, 0], [0.2, 0.12, 0.2], "neck", skin);
+  // bloodstains down the front
+  at("box", [-0.13, 1.3, 0.185], [0.16, 0.13, 0.02], "chest", BLOCK.blood);
+  at("box", [0.16, 1.12, 0.175], [0.11, 0.09, 0.02], "spine", BLOCK.blood);
+  at("box", [0.1, 1.42, 0.19], [0.13, 0.1, 0.02], "chest", BLOCK.blood);
+
+  // ── the head: sockets, glowing eyes, an open mouth and a hanging jaw ──
+  at("ball", [0, 1.71, 0.01], [0.36, 0.4, 0.35], "head", skin);
+  at("box", [0, 1.775, 0.16], [0.33, 0.065, 0.06], "head", skin); // brow ridge
+  for (const sx of [-1, 1]) {
+    at("box", [0.087 * sx, 1.73, 0.16], [0.1, 0.09, 0.05], "head", BLOCK.dark);
+    at("box", [0.087 * sx, 1.73, 0.182], [0.06, 0.055, 0.03], "head", BLOCK.eye, { emit: 1 });
+  }
+  at("box", [0, 1.635, 0.15], [0.19, 0.12, 0.05], "head", BLOCK.dark); // open mouth
+  at("box", [0, 1.685, 0.165], [0.17, 0.025, 0.03], "head", BLOCK.teeth);
+  at("box", [0, 1.6, 0.11], [0.22, 0.09, 0.17], "jaw", skin); // the hanging jaw
+  at("box", [0, 1.617, 0.165], [0.17, 0.025, 0.03], "jaw", BLOCK.teeth);
+
+  // ── one wound each for the ordinary dead; the specials are left whole ──
+  const hurt = special ? -1 : Math.floor(Math.random() * 5);
+  const lostArm = hurt === 1 ? (Math.random() < 0.5 ? "L" : "R") : null;
+
+  // ── arms ──
+  for (const s of ["L", "R"]) {
+    const A = s === "L" ? AL : AR;
+    at("ball", A.sh, [0.2, 0.19, 0.2], "arm" + s, shirt);
+    seg("box", A.sh, lerpP(A.sh, A.el, 0.32), 0.19, 0.19, "arm" + s, shirt); // torn sleeve
+    seg("limb", A.sh, A.el, 0.17, 0.17, "arm" + s, skin);
+    if (lostArm === s) {
+      // gone below the elbow, the bone left sticking out
+      at("box", A.el, [0.16, 0.06, 0.16], "fore" + s, BLOCK.blood);
+      seg("limb", A.el, lerpP(A.el, A.wr, 0.45), 0.06, 0.06, "fore" + s, BLOCK.bone);
+      continue;
+    }
+    at("ball", A.el, [0.15, 0.14, 0.15], "fore" + s, skin);
+    seg("limb", A.el, A.wr, 0.15, 0.15, "fore" + s, skin);
+    seg("box", A.wr, lerpP(A.wr, A.tip, 0.55), 0.15, 0.1, "hand" + s, skin); // palm
+    seg("box", lerpP(A.wr, A.tip, 0.5), A.tip, 0.13, 0.05, "hand" + s, skin); // fingers
+  }
+
+  if (hurt === 0) {
+    // ribs through a hole in the side
+    const sd = Math.random() < 0.5 ? -1 : 1;
+    at("box", [0.16 * sd, 1.26, 0.18], [0.2, 0.24, 0.03], "chest", BLOCK.blood);
+    for (let r = 0; r < 3; r++) at("box", [0.16 * sd, 1.18 + r * 0.07, 0.196], [0.17, 0.028, 0.02], "chest", BLOCK.bone);
+  } else if (hurt === 2) {
+    // scalped, skull showing above the brow
+    at("box", [0, 1.86, 0], [0.3, 0.12, 0.28], "head", BLOCK.bone);
+    at("box", [0, 1.8, 0.14], [0.24, 0.04, 0.06], "head", BLOCK.blood);
+  } else if (hurt === 3) {
+    // a gut wound, and what has run down from it
+    at("box", [0.04, 1.04, 0.18], [0.22, 0.18, 0.03], "spine", BLOCK.blood);
+    at("box", [0.04, 0.89, 0.17], [0.09, 0.3, 0.02], "hips", BLOCK.blood);
+  }
+
+  const build = (list) => {
+    let nv = 0;
+    let ni = 0;
+    for (const p of list) {
+      const g = UNIT[p.shape];
+      nv += g.attributes.position.count;
+      ni += g.index.count;
+    }
+    const P = new Float32Array(nv * 3);
+    const N = new Float32Array(nv * 3);
+    const U = new Float32Array(nv * 2);
+    const C = new Float32Array(nv * 3);
+    const SI = new Uint16Array(nv * 4);
+    const SW = new Float32Array(nv * 4);
+    const LEG = new Float32Array(nv);
+    const EM = new Float32Array(nv);
+    const I = new Uint32Array(ni);
+    let v = 0;
+    let i = 0;
+    const nm = new THREE.Matrix3();
+    const tv = new THREE.Vector3();
+    for (const p of list) {
+      const g = UNIT[p.shape];
+      const pos = g.attributes.position;
+      const nor = g.attributes.normal;
+      const uv = g.attributes.uv;
+      nm.getNormalMatrix(p.matrix);
+      _bc.setHex(p.colour, THREE.SRGBColorSpace);
+      const base = v;
+      for (let k = 0; k < pos.count; k++, v++) {
+        tv.fromBufferAttribute(pos, k).applyMatrix4(p.matrix);
+        P.set([tv.x, tv.y, tv.z], v * 3);
+        tv.fromBufferAttribute(nor, k).applyMatrix3(nm).normalize();
+        N.set([tv.x, tv.y, tv.z], v * 3);
+        U.set([uv.getX(k), uv.getY(k)], v * 2);
+        C.set([_bc.r, _bc.g, _bc.b], v * 3);
+        SI[v * 4] = p.bone;
+        SW[v * 4] = 1;
+        LEG[v] = p.leg;
+        EM[v] = p.emit;
+      }
+      for (let k = 0; k < g.index.count; k++) I[i++] = base + g.index.getX(k);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(P, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(N, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(U, 2));
+    geo.setAttribute("color", new THREE.BufferAttribute(C, 3));
+    geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(SI, 4));
+    geo.setAttribute("skinWeight", new THREE.BufferAttribute(SW, 4));
+    geo.setAttribute("aLeg", new THREE.BufferAttribute(LEG, 1));
+    geo.setAttribute("aEmit", new THREE.BufferAttribute(EM, 1));
+    geo.setIndex(new THREE.BufferAttribute(I, 1));
+    // every piece is on its own bone already, so cutting the body changes nothing
+    geo.userData.cutSkinIndex = geo.attributes.skinIndex;
+    return geo;
+  };
+  return { upper: build(halves.upper), lower: build(halves.lower) };
+}
+
+/* The block zombie's one material: flat Lambert, the rot texture, and the four effects the game drives. */
+function blockyMaterial() {
+  const uniforms = {
+    uFlash: { value: 0 },
+    uOpacity: { value: 1 },
+    uShock: { value: new THREE.Color(0, 0, 0) },
+    uLegs: { value: 0 },
+  };
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: rotTexture() });
+  mat.userData.uniforms = uniforms;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aLeg;\nattribute float aEmit;\nvarying float vLeg;\nvarying float vEmit;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLeg = aLeg;\nvEmit = aEmit;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform float uFlash;\nuniform float uOpacity;\nuniform vec3 uShock;\nuniform float uLegs;\nvarying float vLeg;\nvarying float vEmit;",
+      )
+      .replace(
+        "#include <clipping_planes_fragment>",
+        `#include <clipping_planes_fragment>
+        // a crawler has no shins or feet any more
+        if (uLegs > 0.5 && vLeg > 0.5) discard;
+        // the Marksman half there, and the Wind Cannon's ash fading out
+        if (uOpacity < 0.999 && fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) > uOpacity) discard;`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vEmit * 2.5 + vec3(0.9, 0.08, 0.06) * uFlash + uShock;",
+      );
+  };
+  mat.customProgramCacheKey = () => "blocky-v1";
+  return mat;
+}
+
 /**
  * One character: a skeleton, the two halves of the body skinned to it, its own
  * material, and invisible hitboxes riding on the bones.
  *
  * opts: build ("lean" | "heavy" | "slim" | "brute" | "soldier"), look (colours
- * and the zombie flags), shadow.
+ * and the zombie flags), shadow, blocky ({ kind } for Super Low's block zombie).
  */
 export function createHumanoid(opts = {}) {
   const build = opts.build ?? "lean";
-  const geo = buildGeometry(build);
+  const blocky = !!opts.blocky;
+  // a block zombie's pieces are coloured per zombie, so its geometry is its own
+  const geo = blocky ? buildBlocky(opts.blocky) : buildGeometry(build);
   const group = new THREE.Group();
   const bones = BONE_DEFS.map(([name]) => {
     const b = new THREE.Bone();
@@ -1273,7 +1565,7 @@ export function createHumanoid(opts = {}) {
   group.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
 
-  const mat = makeMaterial();
+  const mat = blocky ? blockyMaterial() : makeMaterial();
   const meshes = {};
   for (const half of ["upper", "lower"]) {
     const m = new THREE.SkinnedMesh(geo[half], mat);
@@ -1283,6 +1575,7 @@ export function createHumanoid(opts = {}) {
     // the skeleton, not the mesh, says where the body is, and a cut half flies
     // off on its own — so bound it generously rather than per pose
     m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6);
+    if (blocky) m.userData.ownGeometry = true;
     group.add(m);
     meshes[half] = m;
   }
@@ -1338,6 +1631,7 @@ export function createHumanoid(opts = {}) {
     rest,
     blob,
     build,
+    blocky,
     gear: [],
     halved: false,
     topHalf: null,
@@ -1390,7 +1684,7 @@ export function createHumanoid(opts = {}) {
       skeleton.dispose();
     },
   };
-  if (opts.look) applyLook(rig, opts.look);
+  if (opts.look && !blocky) applyLook(rig, opts.look);
   return rig;
 }
 

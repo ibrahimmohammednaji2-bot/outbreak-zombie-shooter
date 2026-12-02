@@ -49,12 +49,19 @@ identity, and I cannot do them on your behalf.
    This is their legal requirement, not a technical one.
 
 2. **Open a Stripe account** at <https://dashboard.stripe.com/register>.
-   Stripe supports the UAE. You will need an ID document, an address and a
-   bank account. Verification usually takes a day or two.
+   Stripe supports the UAE, but **only for a holder of a UAE trade licence or
+   freelancer permit** — it does not take individuals without one (checked
+   December 2026). It also wants a UAE bank account, a recent bank statement
+   and ID (Emirates ID and passport). Payouts are in AED to that bank; the
+   first comes after 7 days. Test mode works before any of that is approved.
 
-   Paddle and Lemon Squeezy are worth considering instead — they act as
-   "merchant of record", meaning they deal with VAT and tax paperwork for you.
-   Slightly higher fees, far less admin.
+   Without a licence, a merchant of record such as Paddle is the way: it
+   sells on your behalf, handles tax, and pays out monthly (wire or
+   Payoneer). It lists games as allowed but forbids selling virtual currency
+   or stored value, so coin and token packs may be refused while one-off
+   unlocks are fine — ask them first. Using it means replacing the Stripe
+   checkout and webhook in `server.js`. (Lemon Squeezy was reported closed to
+   new sellers in November 2026.)
 
 3. **Host the server somewhere.** It has to be reachable from the internet so
    Stripe can call the webhook — a tunnel from a home PC is not good enough
@@ -112,7 +119,43 @@ grants once Stripe confirms the money:
 The price is always taken from that table, never from the browser's request —
 otherwise a player could ask to be charged one fil.
 
-## Switching it on, in order
+## Switching it on with Paddle (no licence needed)
+
+Paddle is the seller in law and pays out monthly, to a bank or a **Payoneer**
+wallet, once the balance passes $100. The code is done; these steps need an
+adult's identity and accounts.
+
+1. **Payoneer** — the adult opens a Payoneer account (an online wallet) and
+   verifies it. This is where the money lands.
+2. **Paddle sandbox** — sign up at <https://sandbox-vendors.paddle.com/signup>.
+   Nothing real moves here; it is for trying the whole thing with test cards.
+3. **Host the server on Render** — New → Blueprint → this repository
+   (`render.yaml`). It sets `PADDLE_ENV=sandbox` and the disk.
+4. **Three keys from Paddle into Render's environment:**
+   - Developer tools → Authentication → API keys → new key → `PADDLE_API_KEY`
+   - the same page → client-side tokens → new token → `PADDLE_CLIENT_TOKEN`
+   - Developer tools → Notifications → new destination, URL
+     `https://<your-render-url>/api/webhook/paddle`, events
+     `transaction.paid` and `transaction.completed` → its secret key →
+     `PADDLE_WEBHOOK_SECRET`
+5. **Tell the game where the server is** — GitHub → Settings → Secrets and
+   variables → Actions → Variables → `PAY_SERVER` = `https://<your-render-url>`.
+6. **Test** — buy a weapon in the game with Paddle's test card. It should
+   arrive in the game a few seconds after the checkout closes.
+7. **Go live** — sign up for a live account at <https://vendors.paddle.com>,
+   fill in `public/terms.html` (seller's name and a contact email: Paddle
+   reviews the website before approving it), add Payoneer as the payout
+   method, put the live keys in Render, and set `PADDLE_ENV=production`.
+
+Coin packs and counted revive tokens are refused while selling through
+Paddle, because Paddle does not allow virtual currency. Weapons, skins, VIP,
+carry slots and unlimited tokens are one-off unlocks and are sold. If Paddle
+agrees in writing to the currency packs, set `PADDLE_ALLOW_CURRENCY=1`.
+
+`GET /api/health` reports `provider`, `sellable` and, when it cannot sell,
+`why`.
+
+## Switching it on with Stripe (needs a UAE trade licence), in order
 
 Everything in the code is done. What is left needs a person, an identity and
 accounts, so it cannot be done for you:

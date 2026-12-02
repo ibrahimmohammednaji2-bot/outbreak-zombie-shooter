@@ -2,7 +2,7 @@
 #
 # In Render: New → Blueprint → pick this repository. It creates the server,
 # gives it a permanent disk for accounts and purchases, and asks you for the
-# two Stripe keys. A disk needs a paid instance — Render will not attach one
+# three Paddle keys (or the two Stripe ones, if you sell through Stripe). A disk needs a paid instance — Render will not attach one
 # to a free one, and without a disk the server refuses to sell anything.
 
 services:
@@ -25,7 +25,17 @@ services:
         value: /data/data.json
       - key: SITE_URL
         value: https://ibrahimmohammednaji2-bot.github.io/outbreak-zombie-shooter
+      # Paddle: "sandbox" to test with fake cards, "production" to take money
+      - key: PADDLE_ENV
+        value: sandbox
       # filled in by hand in Render, never committed
+      - key: PADDLE_API_KEY
+        sync: false
+      - key: PADDLE_CLIENT_TOKEN
+        sync: false
+      - key: PADDLE_WEBHOOK_SECRET
+        sync: false
+      # only if you ever sell through Stripe instead (needs a UAE trade licence)
       - key: STRIPE_SECRET
         sync: false
       - key: STRIPE_WEBHOOK_SECRET

@@ -3,7 +3,8 @@
  *
  * Everything priced in AED in this game routes through here. The browser never
  * says what anything costs — it sends an item id, the server looks the price up
- * in its own table, and Stripe is what decides whether money moved. That order
+ * in its own table, and the payment company (Paddle, or Stripe) is what
+ * decides whether money moved. That order
  * matters: if the page could name a price, a player could ask to be charged one
  * fil, and if the page could say "paid", a player could say it without paying.
  *
@@ -72,9 +73,47 @@ export function payBlockedBecause() {
   return null;
 }
 
+/*
+ * Paddle's checkout opens over the game rather than on a page of its own. Its
+ * script is only fetched the first time someone actually buys something.
+ */
+let paddleLoading = null;
+let paddleToken = null;
+function loadPaddle() {
+  if (window.Paddle) return Promise.resolve(window.Paddle);
+  paddleLoading ??= new Promise((ok, fail) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.paddle.com/paddle/v2/paddle.js";
+    s.onload = () => ok(window.Paddle);
+    s.onerror = () => {
+      paddleLoading = null;
+      fail(new Error("paddle.js did not load"));
+    };
+    document.head.appendChild(s);
+  });
+  return paddleLoading;
+}
+
+async function openPaddle({ transactionId, token, environment }) {
+  const Paddle = await loadPaddle();
+  if (paddleToken !== token) {
+    if (environment !== "production") Paddle.Environment.set("sandbox");
+    Paddle.Initialize({
+      token,
+      // a finished checkout is only a reason to go and ask: what was bought
+      // still comes from the server, which only hears it from Paddle
+      eventCallback: (ev) => {
+        if (ev?.name === "checkout.completed") dispatchEvent(new CustomEvent("za:paid"));
+      },
+    });
+    paddleToken = token;
+  }
+  Paddle.Checkout.open({ transactionId });
+}
+
 /**
- * Hand off to Stripe. Returns an error string, or never returns because the
- * page has navigated away to the payment form.
+ * Start a payment. Returns an error string, or null once the checkout is
+ * showing — over the game for Paddle, or on Stripe's own page.
  */
 export async function startCheckout(item, extra = {}) {
   const blocked = payBlockedBecause();
@@ -88,6 +127,10 @@ export async function startCheckout(item, extra = {}) {
       body: JSON.stringify({ item, ...extra }),
     });
     const out = await r.json();
+    if (r.ok && out.paddle) {
+      await openPaddle(out.paddle);
+      return null;
+    }
     if (!r.ok || !out.url) return out.error ?? "The payment could not be started.";
     location.href = out.url;
     return null;

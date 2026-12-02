@@ -9,6 +9,21 @@
 
 export const QUALITY_NAMES = ["Low", "Medium", "High", "Ultra"];
 
+/*
+ * Super Low is not a fifth level but the game as it looked before any of this:
+ * flat-lit boxes with a grain texture, cone trees, block zombies, a gradient
+ * sky, no grass, no post chain and no tone mapping. It sits beside the four
+ * as `gfx.retro`, on top of Low, so the levels keep their numbers — a saved
+ * "Low" must not turn into Super Low.
+ */
+export const RETRO = {
+  pixelRatio: 1, maxDpr: 1.25, shadowSize: 768, softShadows: true, post: false, msaa: 0, ao: false, rays: false,
+  fogNoise: false, dof: false, bloom: false, grain: false, grass: 0, body: 0, texture: 256, lights: 4, retro: true,
+};
+
+/** The name of the setting in use, Super Low included. */
+export const qualityName = () => (gfx.retro ? "Super Low" : QUALITY_NAMES[gfx.level] ?? "High");
+
 export const PRESETS = [
   // Low: drawn straight to the screen, no post chain at all
   { pixelRatio: 0.85, maxDpr: 1, shadowSize: 1024, softShadows: false, post: false, msaa: 0, ao: false, rays: false, fogNoise: false, dof: false, bloom: false, grain: true, grass: 0, body: 0, texture: 256, lights: 4 },
@@ -52,6 +67,7 @@ export function saveGfx() {
  * minutes to bake thousand-pixel textures a real GPU makes in milliseconds.
  */
 export const preset = () => {
+  if (gfx.retro) return RETRO;
   const p = PRESETS[gfx.level] ?? PRESETS[2];
   return { ...p, texture: gfx.texture ?? p.texture, msaa: gfx.msaa ?? p.msaa };
 };
