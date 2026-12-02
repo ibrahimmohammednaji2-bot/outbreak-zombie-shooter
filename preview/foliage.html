@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Foliage preview</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #05080a;
+      }
+      canvas {
+        display: block;
+      }
+      #hud {
+        position: fixed;
+        left: 8px;
+        top: 8px;
+        padding: 6px 8px;
+        color: #cfe3d6;
+        font: 12px/1.45 ui-monospace, Consolas, monospace;
+        background: rgba(0, 0, 0, 0.45);
+        white-space: pre;
+        pointer-events: none;
+      }
+      body.still #hud {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud">loading…</div>
+    <!--
+      Dev-only preview of src/gfx/foliage.js. Query: q=0..3 quality,
+      view=ground|toward|up|over|grass, still=N (render N frames then stop),
+      t=seconds of wind, wind=strength, fog=density, exp=exposure.
+      Drag to look, WASD/QE to move, 0-3 to switch quality.
+    -->
+    <script type="module" src="./foliage.js"></script>
+  </body>
+</html>

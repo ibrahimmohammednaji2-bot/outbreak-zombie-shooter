@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Weapon preview</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #05070b; overflow: hidden; }
+      canvas { display: block; }
+      #labels { position: fixed; inset: 0; pointer-events: none; font: 600 11px/1.2 system-ui, sans-serif; }
+      #labels span { position: absolute; transform: translate(-50%, 0); color: #9fb2c8; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+      #hud { position: fixed; left: 8px; top: 6px; color: #7f93aa; font: 12px/1.4 ui-monospace, monospace; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <div id="labels"></div>
+    <div id="hud"></div>
+    <script type="module" src="./guns.js"></script>
+  </body>
+</html>

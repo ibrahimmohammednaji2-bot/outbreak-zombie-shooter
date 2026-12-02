@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FX preview</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+      }
+      #hud {
+        position: fixed;
+        left: 8px;
+        top: 6px;
+        color: #8fa3b8;
+        font: 12px/1.4 ui-monospace, Consolas, monospace;
+        text-shadow: 0 1px 2px #000;
+        pointer-events: none;
+        white-space: pre;
+      }
+      #hud.hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud"></div>
+    <!--
+      Dev only: Vite serves this at /preview/fx.html; the production build
+      only bundles index.html, so nothing here ships.
+
+      ?fx=blood|headshot|kill|bleed|explosion|energy|muzzle|tracer|casing|fire|impact|dirt|decals|all
+      &t=seconds   freeze at that moment (deterministic) for screenshots
+      &cam=default|close|side|wide|fp|floor|fire
+      &q=0..3      quality
+      &hud=0       hide the readout
+    -->
+    <script type="module" src="./fx.js"></script>
+  </body>
+</html>

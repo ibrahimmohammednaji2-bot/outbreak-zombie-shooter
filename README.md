@@ -51,15 +51,15 @@ Weapons are **earned by kill count** — the progression path, working end to en
 | Shotgun | 40 kills | 9 pellets, devastating close, useless far |
 
 There is **no purchase path**. The original concept let players either grind for
-weapons *or* buy them, and the buy button undercuts the grind it sits next to —
-in multiplayer it becomes pay-to-win. That half is unbuilt on purpose, pending a
+weapons *or* buy them, and the buy button undercuts the grind it sits next to.
+That half is unbuilt on purpose, pending a
 design that does not cannibalise its own progression.
 
 ## Not built
 
-**Multiplayer.** It is a separate project, not a missing feature: netcode,
-authoritative servers, per-month hosting costs, anti-cheat. This build exists to
-answer whether the core loop is fun by itself first.
+**Multiplayer.** Removed, deliberately. This is a single-player zombies game;
+the free-for-all against bots, classes, scorestreaks and parties are gone, and
+the game opens straight on the zombies lobby.
 
 ## Technical notes
 

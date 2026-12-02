@@ -61,13 +61,28 @@ identity, and I cannot do them on your behalf.
    for money. Railway, Render and Fly.io all have free or near-free tiers that
    run this file as-is.
 
-4. **Set three environment variables** where you host it:
+4. **Mount a disk, and point DATA_FILE at it.** Railway, Render and Fly all
+   give a container a filesystem that is wiped on every deploy and restart.
+   Accounts and purchases live in a file, so without a volume somebody could
+   pay and lose it an hour later. The server now refuses to start a checkout
+   until `DATA_FILE` is set, for exactly that reason.
+
+   ```
+   Railway → Volume, mount /data   → DATA_FILE=/data/data.json
+   Render  → Disk,   mount /data   → DATA_FILE=/data/data.json
+   ```
+
+5. **Set the environment variables** where you host it:
 
    ```
    STRIPE_SECRET=sk_live_...          # Stripe dashboard → Developers → API keys
    STRIPE_WEBHOOK_SECRET=whsec_...    # created when you add the webhook below
    SITE_URL=https://your-game-url     # where players come back to after paying
+   DATA_FILE=/data/data.json          # the mounted volume from step 4
    ```
+
+   `GET /api/health` reports all of this back, including a `sellable` flag
+   that is only true once both the key and the storage are in place.
 
    Then in Stripe → Developers → Webhooks, add an endpoint pointing at
    `https://your-server/api/webhook/stripe` and subscribe it to
@@ -84,19 +99,47 @@ you set in the dashboard.
 
 ## Prices
 
-Set in `PRICES` at the top of `server.js`, in fils:
+Set in `CATALOGUE` at the top of `server.js`, in fils. It covers all 42 things
+the game sells — coin packs, token packs, the premium weapons, starting
+upgraded, every carry-slot tier and every VIP tier — and says what each one
+grants once Stripe confirms the money:
 
 ```js
-const PRICES = { special: 1000, op: 2000 };   // 10 AED and 20 AED
+"coins:c5": { fils: 500, name: "55 coins", grant: { coins: 55 } },
+"vip:infinity": { fils: 500000, name: "Infinity VIP", grant: { entitlement: "vip:infinity" } },
 ```
 
 The price is always taken from that table, never from the browser's request —
 otherwise a player could ask to be charged one fil.
 
-## Still to do once the server is live
+## Switching it on, in order
 
-The game currently keeps profiles in browser storage. Pointing it at this
-server instead is a small change to `src/account.js` and `src/skins.js`:
-sign-in calls `/api/login`, progress calls `/api/save`, and the skin store
-checks `entitlements` for Special and OP. That is worth doing only once the
-server has a permanent home.
+Everything in the code is done. What is left needs a person, an identity and
+accounts, so it cannot be done for you:
+
+1. **Stripe account** — an adult's (see step 1 above). Add the bank account
+   payouts should go to under Settings → Payouts.
+2. **Host the server on Render.** `render.yaml` in the repo root describes
+   it: New → Blueprint → this repository. It creates the service with a disk
+   at `/data` and `DATA_FILE` already set. A disk needs a paid instance.
+3. **Paste the two Stripe keys** into the service's environment in Render:
+   `STRIPE_SECRET` (Developers → API keys) and `STRIPE_WEBHOOK_SECRET`
+   (created in the next step).
+4. **Add the webhook** in Stripe → Developers → Webhooks:
+   `https://<your-render-url>/api/webhook/stripe`, event
+   `checkout.session.completed`. Copy its signing secret into step 3.
+5. **Tell the game where the server is.** In GitHub: Settings → Secrets and
+   variables → Actions → Variables → New variable, name `PAY_SERVER`, value
+   `https://<your-render-url>`. The next deploy builds it in; until then every
+   money button says payments are off.
+6. **Fill in `public/terms.html`** — the seller's name and a contact email.
+   Stripe looks for these before it approves an account.
+
+`GET /api/health` on the server says `"sellable": true` once the key, the
+webhook secret and the disk are all in place. Do a test-mode purchase with
+card 4242 4242 4242 4242 before switching to live keys.
+
+Purchases reach the game on their own: the game asks `/api/claim` when it
+loads, when you sign in, and a few times after Stripe sends you back. Owned
+items are a list, so asking twice changes nothing; bought coins and tokens are
+handed over once and zeroed on the server as they are.

@@ -1,10 +1,57 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import {
+  createHumanoid,
+  zombieLook,
+  applyLook,
+  dressGear,
+  setDetail as setBodyDetail,
+  warm as warmBodies,
+} from "./gfx/humanoid.js";
+import { poseZombie, poseSoldier, rollPersona } from "./gfx/anim.js";
+import { createSky } from "./gfx/sky.js";
+import { createPost } from "./gfx/post.js";
+import {
+  bakeSurfaces,
+  materialFor,
+  groundMaterial,
+  groundGeometry,
+  groundKind,
+  teach,
+} from "./gfx/surfaces.js";
+import { gfx, saveGfx, preset, QUALITY_NAMES } from "./gfx/quality.js";
+import { createFoliage, wind } from "./gfx/foliage.js";
+import { createFx } from "./gfx/fx.js";
+import {
+  unlockAudio,
+  playShot,
+  playShotAt,
+  playZombieVoice,
+  playShuffle,
+  playStep,
+  playFlesh,
+  playExplosion,
+  playArcBurst,
+  playDig,
+  playHurt,
+  playUi,
+  setListener,
+  setAmbient,
+  updateAudio,
+  audioPrefs,
+  saveAudioPrefs,
+  soundKind,
+} from "./audio.js";
+import { inputPrefs, FIRE_MODES, SENS, setSensitivity, setFireMode, setAutoShoot } from "./input-prefs.js";
+import {
+  buildWeaponModel,
+  buildArms,
+  animateWeapon,
+  setArmsLook,
+  setKnifeBlood,
+  buildWorldModel,
+} from "./gfx/guns.js";
 import {
   SKINS,
   RARITIES,
@@ -22,8 +69,12 @@ import {
   resetWallet,
   keepCurrentProgress,
   COINS_PER_WAVE,
+  priceOfSkin,
+  isDiscounted,
+  bogoGiftFor,
+  namedSkin,
 } from "./skins.js";
-import { bank, saveBank } from "./bank.js";
+import { bank, saveBank, reloadBank } from "./bank.js";
 import {
   account,
   signedIn,
@@ -31,53 +82,111 @@ import {
   signOut,
   profiles,
   profileExists,
+  deleteProfile,
+  hasPassword,
+  setPassword,
+  checkPassword,
+  MIN_PASSWORD,
 } from "./account.js";
-import {
-  party,
-  createParty,
-  joinParty,
-  leaveParty,
-  kickMember,
-  refreshParty,
-} from "./party.js";
-import {
-  PERKS,
-  LETHALS,
-  TACTICALS,
-  ATTACHMENTS,
-  attachmentById,
-  WILDCARDS,
-  MAX_POINTS,
-  loadClasses,
-  saveClasses,
-  pointsUsed,
-  attachmentLimit,
-} from "./mp.js";
 import {
   shop,
   saveShop,
   TOKEN_PACKS,
-  DAILY_COINS,
-  MAX_REVIVES,
+  maxRevives,
+  VIP_TIERS,
+  hasVip,
+  vipLocked,
+  vipHeld,
+  buyVip,
+  vipPriceOf,
+  formatAed,
+  formatRevives,
+  grantVipFromCode,
+  revokeVipFromCode,
   offerOfTheDay,
-  freebieReady,
-  claimFreebie,
+  reloadShop,
+  roadReady,
+  roadTakenToday,
+  roadPlayLeft,
+  roadPayout,
+  nextStreak,
+  claimRoad,
+  claimWelcome,
+  addPlayTime,
+  playedToday,
+  ROAD_DAILY,
+  ROAD_WEEK,
+  ROAD_MONTH,
+  ROAD_YEAR,
+  ROAD_PLAY_NEEDED,
+  WELCOME_COINS,
   namedDealIndex,
   bogoReward,
-  rollDaily,
   hasToken,
   spendToken,
   grantUnlimited,
   revokeUnlimited,
   priceOf,
+  coinPriceOf,
+  COIN_PACKS,
+  COINS_PER_AED,
+  coinPackPrice,
+  rateOf,
+  buyCoins,
   buyPack,
 } from "./shop.js";
+import {
+  starter,
+  saveStarter,
+  gunPrice,
+  isStarterGun,
+  isRealMoney,
+  gunCurrency,
+  ownsGun,
+  boughtGun,
+  buyGun,
+  buyUpgrade,
+  hasUpgrade,
+  setPick,
+  pickFor,
+  UPGRADE_COST,
+  upgradePrice,
+  slotPrice,
+  STARTER_ONLY,
+  FREE_GUN,
+  SLOT_TIERS,
+  BASE_SLOTS,
+  MAX_SLOTS,
+  maxSlots,
+  boughtSlots,
+  hasSlotTier,
+  slotLocked,
+  buySlotTier,
+  reloadStarter,
+} from "./starter.js";
+import {
+  googleConfigured,
+  appleConfigured,
+  missingFor,
+  signInWithGoogle,
+  signInWithApple,
+  slotNameFor,
+} from "./sso.js";
+import {
+  paymentsConfigured,
+  payBlockedBecause,
+  startCheckout,
+  returnedFromCheckout,
+  connectAccount,
+  claimPurchases,
+} from "./pay.js";
+import { applyPurchases } from "./purchases.js";
 import "./style.css";
 
 /* ════════════════════════════════════════════════════════════════
    ZOMBIE ATTACK — a playable prototype
-   Single player, wave survival. Multiplayer and the weapon store are
-   deliberately absent: this build exists to answer one question —
+   Single player, wave survival, and nothing else: there is no
+   multiplayer. This build exists to answer one question —
    is shooting these zombies fun on its own?
    ════════════════════════════════════════════════════════════════ */
 
@@ -154,12 +263,21 @@ const WEAPONS = [
     damage: 260,
     headMult: 1,
     rpm: 0.06,
-    mag: 90, // seconds of running, near enough
-    reserve: 900,
-    pellets: 3,
+    /*
+     * Not a gun with a magazine: a jet of air that shreds whatever is close
+     * and shoves it back, and gets hotter the longer it runs. Hold it down for
+     * about four seconds and it overheats, and will not run again until it
+     * has cooled. See windBlast.
+     */
+    // about six seconds of beam from full, about four to charge it back up
+    wind: { range: 10, cone: 0.32, heatPerShot: 0.01, cool: 0.25 },
+    infinite: true,
+    mag: 1,
+    reserve: 0,
+    pellets: 1,
     spread: 0.16,
     auto: true,
-    reload: 4.5, // cooling down, not reloading
+    reload: 0.1,
     recoil: 0.02,
     pickup: 0,
     volume: 0.85,
@@ -230,10 +348,28 @@ const WEAPONS = [
     pickup: 7,
     volume: 0.55,
     tone: 1180,
+    /*
+     * It throws a bolt that goes off where it lands, the way the Arc Pistol
+     * does — three of them a burst. Tighter radius than the Pistol's five
+     * metres because three are in the air at once, and faster, since a burst
+     * that arrives one shot at a time reads as a stutter.
+     *
+     * `oneShot` carries the wave-15 rule across: that used to live only on the
+     * hitscan path, so making this a projectile would otherwise have quietly
+     * dropped the thing the gun is known for.
+     */
+    projectile: {
+      speed: 52,
+      gravity: 0,
+      radius: 3.6,
+      damage: 460,
+      colour: 0x9a6bff,
+      oneShot: true,
+    },
   },
 
   /*
-   * The multiplayer roster. rpm is seconds between shots, so it is 60 divided
+   * The whole roster. rpm is seconds between shots, so it is 60 divided
    * by the rounds-per-minute figure; damage is set from shots-to-kill against
    * a hundred-health walker, which is how everything above is balanced.
    */
@@ -478,6 +614,135 @@ const WEAPONS = [
     pickup: 6,
     volume: 0.55,
     tone: 580,
+  },
+  {
+    /*
+     * Bought at the main screen or not at all — it is kept out of the box, the
+     * walls and the class builder on purpose. What you pay 500 coins for is a
+     * machine gun that never stops: `infinite` skips the magazine decrement
+     * and the reload, so the only thing between you and the next shot is the
+     * fire rate. Damage is deliberately ordinary; the gift is uptime.
+     */
+    id: "infinitysprayer",
+    name: "Infinity Sprayer",
+    damage: 22,
+    headMult: 2,
+    rpm: 0.062,
+    mag: 150,
+    reserve: 0, // nothing to top up from: the magazine never goes down
+    pellets: 1,
+    spread: 0.03,
+    auto: true,
+    reload: 0,
+    recoil: 0.05,
+    pickup: 0,
+    volume: 0.74,
+    tone: 320,
+    infinite: true,
+  },
+
+  /*
+   * The Arc series: real guns rebuilt to fire charged rounds. Each is the gun
+   * it is built on — the same handling, the same magazine — hitting several
+   * times as hard, and every round bursts where it lands, catching whatever
+   * is round it. Starter weapons only, for real money; the stronger, the
+   * dearer. Your own bursts never hurt you, like every explosion here.
+   */
+  {
+    id: "arcsmg",
+    name: "Arc SMG",
+    damage: 60,
+    headMult: 1.8,
+    rpm: 0.0667,
+    mag: 40,
+    reserve: 320,
+    pellets: 1,
+    spread: 0.028,
+    auto: true,
+    reload: 2,
+    recoil: 0.055,
+    pickup: 8,
+    volume: 0.55,
+    tone: 700,
+    blast: { radius: 2.2, damage: 70, colour: 0x5fe8ff },
+  },
+  {
+    id: "arcrifle",
+    name: "Arc Rifle",
+    damage: 75,
+    headMult: 2,
+    rpm: 0.064,
+    mag: 30,
+    reserve: 300,
+    pellets: 1,
+    spread: 0.016,
+    auto: true,
+    reload: 2.2,
+    recoil: 0.04,
+    pickup: 7,
+    volume: 0.62,
+    tone: 600,
+    blast: { radius: 2.6, damage: 90, colour: 0x5fe8ff },
+  },
+  {
+    id: "arcgunner",
+    name: "Arc Gunner",
+    damage: 95,
+    headMult: 2,
+    rpm: 0.0667,
+    mag: 100,
+    reserve: 600,
+    pellets: 1,
+    spread: 0.022,
+    auto: true,
+    reload: 4.4,
+    recoil: 0.065,
+    pickup: 10,
+    volume: 0.78,
+    tone: 360,
+    blast: { radius: 3, damage: 120, colour: 0xb86bff },
+  },
+  {
+    id: "arcexploder",
+    name: "Arc Exploder",
+    damage: 200,
+    headMult: 1,
+    rpm: 1.6,
+    mag: 1,
+    reserve: 12,
+    pellets: 1,
+    spread: 0.004,
+    auto: false,
+    reload: 3.4,
+    recoil: 0.32,
+    pickup: 1,
+    volume: 1,
+    tone: 150,
+    /*
+     * A very, very, very, very big explosion: as much ground as half the
+     * Forest. The Forest is 144 m square, 20,736 m², so half is 10,368 m², and
+     * a circle that size has a radius of sqrt(10368 / π) = 57.4 m.
+     */
+    projectile: { speed: 40, gravity: 2.5, radius: 57.4, damage: 2600, colour: 0xff7a2a },
+  },
+  {
+    id: "infinityarcer",
+    name: "Infinity Arcer",
+    damage: 80,
+    headMult: 2,
+    rpm: 0.062,
+    mag: 150,
+    reserve: 0, // like the Sprayer: the magazine never goes down
+    pellets: 1,
+    spread: 0.026,
+    auto: true,
+    reload: 0,
+    recoil: 0.05,
+    pickup: 0,
+    volume: 0.8,
+    tone: 340,
+    infinite: true,
+    blast: { radius: 2.8, damage: 110, colour: 0xffb030 },
   },
   {
     id: "lsat",
@@ -812,18 +1077,19 @@ const NO_SIGHTS = new Set(["knife"]); // everything but the knife has sights
  */
 const MAGNIFY = {
   // pistols and shotguns barely magnify; a sniper does what a sniper is for
+  pistol: 1.5, raygun: 1.5,
   fiveseven: 1.5, tac45: 1.5, b23r: 1.5, kap40: 1.5, executioner: 1.5,
   r870: 1.5, s12: 1.5, m1216: 1.5, krm262: 1.5, olympia: 1.5, stakeout: 1.5,
   dsr50: 6, ballista: 6, xpr50: 6,
 };
 const hasSights = (w) => !!w && !NO_SIGHTS.has(w.id);
-const magnifyOf = (w) => (hasSights(w) ? (MAGNIFY[w.id] ?? 3) * (w?.zoomMul ?? 1) : 1);
+const magnifyOf = (w) => (hasSights(w) ? (MAGNIFY[w.id] ?? 3) : 1);
 const zoomOf = (w) => 1 / magnifyOf(w);
 
 const AIM_SPREAD = 0.22; // what is left of the cone once you are on the sights
 const AIM_WALK = 0.55; // you move like this while looking down them
 
-const aim = { held: false, k: 0 }; // k eases 0 → 1 so nothing snaps
+const aim = { held: false, k: 0, sens: 1 }; // k eases 0 → 1 so nothing snaps
 const aiming = () => aim.k > 0.02 && hasSights(curWeapon());
 const setAiming = (on) => { aim.held = on; };
 
@@ -844,12 +1110,28 @@ const BOX_POOL = [
  * third of your loadout was a weapon you switched to by accident and never on
  * purpose. It is on Q now — always there, never in the way.
  */
+/*
+ * What you drop in holding — two pistols unless you have bought otherwise.
+ *
+ * This runs while the module is still being evaluated (the `game` object calls
+ * it), so everything it touches must already exist: `packedVersion` and
+ * `weaponById` are hoisted function declarations, and the starter state is an
+ * import, which is resolved before any of this file runs.
+ */
 function startingSlots() {
-  const p = weaponById("pistol");
-  return [
-    { id: "pistol", mag: p.mag, reserve: p.reserve },
-    { id: "pistol", mag: p.mag, reserve: p.reserve },
-  ];
+  const build = (id) => {
+    const w = weaponById(id);
+    const slot = { id, mag: w.mag, reserve: w.reserve };
+    // paid for at the main screen: it comes out of the ground already upgraded
+    if (hasUpgrade() && !w.melee) {
+      slot.up = packedVersion(id);
+      slot.mag = slot.up.mag;
+      slot.reserve = slot.up.reserve;
+    }
+    return slot;
+  };
+  // two unless more have been bought, and never more than the ten on offer
+  return Array.from({ length: maxSlots() }, (_, i) => build(pickFor(i)));
 }
 
 /*
@@ -858,38 +1140,7 @@ function startingSlots() {
  * know what a gun does asks here rather than looking the id up itself, so an
  * upgraded gun behaves like the upgrade everywhere at once.
  */
-/*
- * A gun with its attachments on it.
- *
- * Worked out once when the slot is built rather than on every read — a gun's
- * stats are looked at several times a frame — and cached on the slot, so the
- * class screen and the trigger are looking at the same object and cannot
- * disagree about what a Long Barrel does.
- */
-function attachedWeapon(id, atts) {
-  const base = weaponById(id);
-  if (!atts?.length) return base;
-
-  const w = { ...base, atts: [...atts] };
-  for (const attId of atts) {
-    const m = attachmentById(attId)?.mod;
-    if (!m) continue;
-    if (m.dmg) w.damage *= m.dmg;
-    if (m.mag) w.mag = Math.round(w.mag * m.mag);
-    if (m.reload) w.reload *= m.reload;
-    if (m.recoil) w.recoil *= m.recoil;
-    if (m.spread) w.spread *= m.spread;
-    if (m.zoom) w.zoomMul = (w.zoomMul ?? 1) * m.zoom;
-    if (m.ads) w.adsMul = (w.adsMul ?? 1) * m.ads;
-    if (m.adsWalk) w.adsWalk = (w.adsWalk ?? 1) * m.adsWalk;
-    if (m.quiet) w.quiet = true;
-    if (m.autoFire) w.auto = true;
-  }
-  w.damage = Math.round(w.damage * 10) / 10;
-  return w;
-}
-
-const weaponFor = (slot) => slot?.up ?? slot?.fitted ?? weaponById(slot?.id ?? "fiveseven");
+const weaponFor = (slot) => slot?.up ?? weaponById(slot?.id ?? "fiveseven");
 const curSlot = () => game.slots[game.weapon];
 const curWeapon = () => weaponFor(curSlot());
 
@@ -902,8 +1153,15 @@ function packedVersion(id) {
   return {
     ...w,
     id: w.id,
-    name: papName(w.name),
+    // an upgraded gun keeps its own name: the Upgrader changes what it does, not what it is called
+    name: w.name,
     damage: w.damage * 2,
+    // the rocket and the ray guns do their damage in the blast, not the hit
+    projectile: w.projectile ? { ...w.projectile, damage: w.projectile.damage * 2 } : w.projectile,
+    // and an Arc round's burst hits twice as hard as well as the round itself
+    blast: w.blast ? { ...w.blast, damage: w.blast.damage * 2 } : w.blast,
+    // the Wind Cannon upgraded: a longer battery and a longer reach
+    wind: w.wind ? { ...w.wind, heatPerShot: w.wind.heatPerShot * 0.6, range: w.wind.range * 1.2, cool: w.wind.cool * 1.25 } : w.wind,
     mag: Math.round(w.mag * 2),
     reserve: Math.round(w.reserve * 2),
     spread: w.spread * 0.75,
@@ -914,18 +1172,6 @@ function packedVersion(id) {
   };
 }
 
-/*
- * Upgraded guns get a new name, the way they always have. Built rather than
- * listed: twenty-one weapons and a table would drift out of step the moment
- * one is added.
- */
-const PAP_PREFIX = ["Ultra", "Widow", "Reaper", "Malice", "Vulture", "Havoc", "Cinder", "Warden"];
-const PAP_SUFFIX = ["Maker", "Bringer", "Sting", "Wail", "Fang", "Roar", "Cutter", "Ruin"];
-function papName(name) {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return `${PAP_PREFIX[h % PAP_PREFIX.length]}-${PAP_SUFFIX[(h >> 5) % PAP_SUFFIX.length]}`;
-}
 
 /* ── crash reporting ──────────────────────────────────────────
  * A thrown error used to leave a dead screen with no explanation.
@@ -972,9 +1218,6 @@ const ui = {
   prompt: $("prompt"),
   bonus: $("bonus"),
   flash: $("flash"),
-  equip: $("equip-line"),
-  scoreboard: $("scoreboard"),
-  respawning: $("respawning"),
   kills: $("kills"),
   remaining: $("remaining"),
   loadout: $("loadout"),
@@ -990,115 +1233,69 @@ const ui = {
   deadKills: $("dead-kills"),
 };
 
-// ── audio (synthesised — no asset files to ship) ─────────────────
-let actx = null;
-
+// ── audio (synthesised in src/audio.js — no asset files to ship) ──
 function audio() {
-  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-  if (actx.state === "suspended") actx.resume();
-  return actx;
+  return unlockAudio();
 }
 
-function noiseBurst(duration, freq, gainValue, type = "lowpass") {
-  const ctx = audio();
-  const frames = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < frames; i++) {
-    // decaying white noise
-    data[i] = (Math.random() * 2 - 1) * (1 - i / frames) ** 2;
-  }
-  const src = ctx.createBufferSource();
-  src.buffer = buffer;
-  const filter = ctx.createBiquadFilter();
-  filter.type = type;
-  filter.frequency.value = freq;
-  const gain = ctx.createGain();
-  gain.gain.value = gainValue;
-  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
-  src.connect(filter).connect(gain).connect(ctx.destination);
-  src.start();
-}
-
-function tone(freq, duration, gainValue, type = "sawtooth", slideTo = null) {
-  const ctx = audio();
-  const osc = ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.value = freq;
-  if (slideTo)
-    osc.frequency.exponentialRampToValueAtTime(
-      slideTo,
-      ctx.currentTime + duration,
-    );
-  const gain = ctx.createGain();
-  gain.gain.value = gainValue;
-  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start();
-  osc.stop(ctx.currentTime + duration);
-}
-
+/*
+ * The names every call site already uses, onto the new instruments. Things
+ * that happen somewhere in the world take where it happened, so they are
+ * heard from that direction; a number (an old distance) still works and just
+ * plays flat.
+ */
+const atPos = (where) => (where && where.isVector3 ? where : null);
 const sfx = {
-  shot: (w) => {
-    noiseBurst(0.13, w.tone * 2.4, w.volume);
-    tone(w.tone, 0.09, w.volume * 0.5, "square", w.tone * 0.35);
-  },
-  dryFire: () => tone(180, 0.05, 0.18, "square"),
-  reload: () => {
-    noiseBurst(0.05, 2600, 0.28, "highpass");
-    setTimeout(() => noiseBurst(0.06, 1500, 0.3, "highpass"), 220);
-  },
-  flesh: () => noiseBurst(0.09, 420, 0.34),
-  headshot: () => {
-    noiseBurst(0.14, 700, 0.5);
-    tone(1400, 0.06, 0.12, "sine", 400);
-  },
-  growl: () => tone(70 + Math.random() * 40, 0.5, 0.055, "sawtooth", 45),
-  hurt: () => {
-    noiseBurst(0.22, 260, 0.4);
-    tone(140, 0.2, 0.12, "square", 70);
-  },
-  unlock: () => {
-    tone(520, 0.12, 0.14, "sine");
-    setTimeout(() => tone(780, 0.18, 0.14, "sine"), 110);
-  },
-  waveClear: () => {
-    tone(392, 0.18, 0.12, "triangle");
-    setTimeout(() => tone(523, 0.28, 0.12, "triangle"), 150);
-  },
-  death: () => tone(200, 1.1, 0.22, "sawtooth", 40),
-  swap: () => noiseBurst(0.05, 1800, 0.2, "highpass"),
-  click: () => noiseBurst(0.03, 3000, 0.1, "highpass"),
-  kill: () => {
-    tone(660, 0.07, 0.1, "sine");
-    setTimeout(() => tone(880, 0.1, 0.1, "sine"), 60);
-  },
-  /** Low body you feel, plus a crack that carries. */
-  explosion: (distance = 0) => {
-    const k = Math.max(0.1, 1 - distance / 50);
-    noiseBurst(0.65, 220, 0.75 * k);
-    noiseBurst(0.15, 1800, 0.32 * k, "highpass");
-    tone(88, 0.5, 0.45 * k, "sine", 32);
-  },
-  /** Earth tearing open as something climbs out of it. */
-  dig: (distance = 0) => {
-    const k = Math.max(0.1, 1 - distance / 45);
-    noiseBurst(0.5, 340, 0.3 * k);
-    tone(58, 0.42, 0.16 * k, "sawtooth", 30);
-  },
+  shot: (w) => playShot(w),
+  shotAt: (where, kind = "rifle", vol = 0.7) => playShotAt(where, kind, vol),
+  dryFire: () => playUi("dry"),
+  reload: () => playUi("reload"),
+  flesh: (where) => playFlesh(atPos(where), false),
+  headshot: (where) => playFlesh(atPos(where), true),
+  growl: (where, seed) => playZombieVoice(atPos(where), seed, "growl"),
+  screech: (where, seed) => playZombieVoice(atPos(where), seed, "screech"),
+  zombieDeath: (where, seed) => playZombieVoice(atPos(where), seed, "death"),
+  shuffle: (where, heavy) => playShuffle(where, heavy),
+  step: (running) => playStep(running),
+  hurt: () => playHurt(),
+  unlock: () => playUi("unlock"),
+  waveClear: () => playUi("unlock"),
+  death: () => playUi("death"),
+  swap: () => playUi("swap"),
+  click: () => playUi("click"),
+  kill: () => playUi("kill"),
+  explosion: (where) => playExplosion(atPos(where)),
+  arcBurst: (where) => playArcBurst(atPos(where)),
+  dig: (where) => playDig(atPos(where)),
 };
 
 // ── renderer / scene ─────────────────────────────────────────────
 const canvas = $("scene");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+/*
+ * Resolution, the shadow map and how much of the post chain runs all come
+ * from the graphics preset. Film tone mapping throughout: three applies it
+ * when drawing straight to the screen (Low), and the grade pass applies the
+ * same curve itself when the frame goes through the post chain.
+ */
+const pixelRatio = () => Math.min(devicePixelRatio, preset().maxDpr) * preset().pixelRatio;
+renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a1018);
 scene.fog = new THREE.FogExp2(0x0a1018, 0.021);
+
+/* The sky dome, the post chain and the baked surfaces — see src/gfx. */
+const sky = createSky();
+scene.add(sky.dome);
+const post = createPost(renderer);
+setBodyDetail(preset().body);
+bakeSurfaces(renderer, preset().texture);
 
 /*
  * Which way you are looking at yourself. C cycles them.
@@ -1130,8 +1327,8 @@ let bodySkinId = null;
 let bodyStep = 0;
 
 /*
- * Built the first time somebody looks at themselves, using the same build the
- * deathmatch operators use, wearing the skin you have equipped. Never in the
+ * Built the first time somebody looks at themselves, using the same soldier
+ * build as the prisoner, wearing the skin you have equipped. Never in the
  * hitbox list — you cannot shoot yourself, and a body in the way of your own
  * raycast would eat every shot you fired in third person.
  */
@@ -1144,19 +1341,37 @@ let bodyStep = 0;
  */
 function buildPlayerBody() {
   const s = skinById(wallet.equipped);
-  const model = buildBot(s.primary ?? 0x4a5a6a);
-  // the skin's own tone and accent, not the deathmatch defaults
-  model.mats[0].color.setHex(s.skin ?? 0xc7a887);
-  model.mats[1].color.setHex(s.primary ?? 0x4a5a6a);
-  if (s.glow) model.mats[1].emissive.setHex(s.glow);
+  // the sculpted soldier, wearing your skin and gear
+  const model = buildSoldier(s.primary ?? 0x4a5a6a, s);
   playerBody = model.group;
   bodySkinId = wallet.equipped;
-  // buildBot hands back its legs and nothing else, which is all this needs
-  playerBody.userData = { legL: model.legL, legR: model.legR };
+  playerBody.userData = { rig: model.rig, gun: model.gun, gripR: model.gripR, gripL: model.gripL };
   scene.add(playerBody);
 }
 
 const HIP_FOV = 76;
+const ADS_EYE = 0.34; // metres from the eye to the rear sight, down the sights
+/*
+ * A gun whose sights sit low on the barrel — the double-barrels, the Stakeout,
+ * the pump — has its trigger hand only a few centimetres under the line of
+ * sight, so at the usual distance the hand sat in the middle of the picture.
+ * Those are held further out instead: their hand at least this far away.
+ * Rifles put the hand 25° or more under the crosshair and never need it.
+ */
+const ADS_HAND_ANGLE = (15.5 * Math.PI) / 180;
+const ADS_HAND_OUT = 0.46;
+
+/* Where the trigger hand sits on a weapon model, in its own group's frame. Worked out once. */
+function gripOf(vmm) {
+  if (vmm._grip !== undefined) return vmm._grip;
+  vmm._grip = null;
+  if (vmm.gripR && vmm.rig) {
+    vmm.rig.updateMatrixWorld(true);
+    const g = vmm.rig.worldToLocal(vmm.gripR.getWorldPosition(new THREE.Vector3())).multiplyScalar(vmm.scale);
+    vmm._grip = { y: g.y, z: g.z };
+  }
+  return vmm._grip;
+}
 const camera = new THREE.PerspectiveCamera(
   HIP_FOV,
   innerWidth / innerHeight,
@@ -1171,6 +1386,16 @@ scene.add(camera);
  * declaration-order trap that has now bitten this file five times.
  */
 const viewCam = new THREE.PerspectiveCamera(HIP_FOV, innerWidth / innerHeight, 0.1, 260);
+
+/*
+ * Every combat effect — blood, decals, tracers, flashes, casings, impacts,
+ * explosions, fire and smoke — pooled in src/gfx/fx.js and drawn in a few
+ * calls. Made here, beside the camera it faces.
+ */
+const fx = createFx({ scene, camera: viewCam, renderer, quality: gfx.level });
+const FX_UP = new THREE.Vector3(0, 1, 0);
+// drops of blood land on whatever is underfoot, crates and roofs included
+fx.groundAt = (x, z) => groundHeightAt({ x, z }, 0.05, 40);
 
 const controls = new PointerLockControls(camera, document.body);
 
@@ -1213,58 +1438,103 @@ function grabMouse() {
  */
 let composer = null;
 
+/*
+ * The post chain now lives in src/gfx/post.js and is sized and configured
+ * from the graphics preset. `composer` stays as the flag the rest of the file
+ * checks.
+ */
 function buildComposer() {
-  if (composer) {
-    composer.dispose?.();
-    composer = null;
+  const cfg = { ...preset() };
+  if (!renderer.capabilities.isWebGL2) cfg.post = false;
+  renderer.setPixelRatio(pixelRatio());
+  renderer.setSize(innerWidth, innerHeight);
+  post.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+  post.setConfig(cfg);
+  composer = post;
+  // the shadow map follows the preset too
+  if (moonLight) {
+    moonLight.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
+    moonLight.shadow.map?.dispose();
+    moonLight.shadow.map = null;
   }
-  if (touchMode || !renderer.capabilities.isWebGL2) return; // phones keep the frames
+  // with the deferred fog doing the work, materials must not fog themselves
+  // as well — and without it they must
+  syncFog();
+}
 
-  /*
-   * Two things this chain must not be missing, both of which I got wrong the
-   * first time and both of which change every pixel on the screen.
-   *
-   * OutputPass, last. Three does its lighting in linear light and converts to
-   * sRGB as the final step — but that conversion is compiled into three's own
-   * materials, and the bloom pass is a hand-written shader that has none of
-   * it. Without OutputPass the composer writes raw linear numbers to the
-   * screen: midtones land at about half the brightness they should and
-   * shadows at about a fifth. That is not a moody look, it is a bug.
-   *
-   * And a multisampled target. The renderer's own antialias flag only covers
-   * the default framebuffer, so the moment the scene is drawn into the
-   * composer's target instead, every edge goes jagged again. A map made
-   * entirely of hard-edged boxes against the sky is the worst possible
-   * content for that.
-   */
-  const pr = renderer.getPixelRatio();
-  const target = new THREE.WebGLRenderTarget(innerWidth * pr, innerHeight * pr, {
-    type: THREE.HalfFloatType,
-    samples: 4,
-  });
+let moonLight = null;
+let fogLook = { color: new THREE.Color(0x0a1018), density: 0.021 };
 
-  composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, viewCam));
-  composer.addPass(
-    new UnrealBloomPass(
-      new THREE.Vector2(innerWidth, innerHeight),
-      0.42, // strength
-      0.5, // radius
-      0.85, // threshold: only what is genuinely brighter than the scene
-    ),
-  );
-  composer.addPass(new OutputPass()); // last, always
-  composer.setSize(innerWidth, innerHeight);
+/** Whichever fog the current preset uses: deferred in post, or three's own. */
+function syncFog() {
+  if (post.enabled) scene.fog = null;
+  else scene.fog = new THREE.FogExp2(fogLook.color, fogLook.density);
 }
 
 addEventListener("resize", () => {
-  composer?.setSize(innerWidth, innerHeight);
   camera.aspect = viewCam.aspect = lobbyCam.aspect = innerWidth / innerHeight;
   viewCam.updateProjectionMatrix();
   camera.updateProjectionMatrix();
   lobbyCam.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  post.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
 });
+
+/*
+ * One frame through whichever path the preset allows. `look` carries what the
+ * post chain needs to know about this moment: fog, the moon, how far down the
+ * sights you are and how hurt.
+ */
+const frameState = {
+  time: 0,
+  fog: { color: new THREE.Color(), density: 0.02, falloff: 0.11, base: 0 },
+  moonDir: new THREE.Vector3(0, 1, 0),
+  moonCol: new THREE.Color(0xa8c0e0),
+  wind: new THREE.Vector2(1, 0.35),
+  ads: 0,
+  focus: 12,
+  hurt: 0,
+  damage: 0,
+  motionBlur: false,
+  exposure: 1.05,
+  rays: 1,
+  grade: "forest",
+};
+let gradeNow = null;
+// the sky of the map being played, for choosing its night or daytime sounds
+let mapLook = null;
+let ambientNow = null;
+
+// sound may only start after a gesture: the first click or key anywhere wakes it
+for (const ev of ["pointerdown", "keydown", "touchstart"]) addEventListener(ev, () => unlockAudio(), { once: true, capture: true });
+
+/* The main screen has no fog and its own grade. */
+const lobbyState = {
+  time: 0,
+  fog: null,
+  moonDir: new THREE.Vector3(0.5, 0.7, 0.5).normalize(),
+  moonCol: new THREE.Color(0x9fb4e0),
+  wind: new THREE.Vector2(1, 0),
+  ads: 0,
+  hurt: 0,
+  damage: 0,
+  motionBlur: false,
+  exposure: 1.1,
+  rays: 0,
+  grade: "lobby",
+};
+
+function renderFrame(sc, cam, state = frameState) {
+  if (state.grade && state.grade !== gradeNow) {
+    gradeNow = state.grade;
+    post.setGrade(gradeNow);
+  }
+  if (post.enabled) post.render(sc, cam, state);
+  else {
+    renderer.setRenderTarget(null);
+    renderer.render(sc, cam);
+  }
+}
 
 // ── difficulty ───────────────────────────────────────────────────
 // Each level scales four independent things, so "hard" is not just
@@ -1280,7 +1550,6 @@ const DIFFICULTIES = [
 const obstacles = []; // collision volumes
 const blockers = []; // meshes that stop bullets
 const fires = [];
-const flames = []; // the visible fire, as opposed to the light it casts
 const mysteryBoxes = [];
 let mapGroup = null;
 let mapDef = null;
@@ -1307,17 +1576,21 @@ const TRUNK = [0x3d2f22, 0x463527, 0x33281d, 0x4a3a2a];
 const ROCK = [0x5f6167, 0x6b6d72, 0x54565b, 0x74766f, 0x646259];
 const pickOf = (arr, rnd) => arr[Math.min(arr.length - 1, (rnd() * arr.length) | 0)];
 
-/** A tree: leaning trunk, three stacked canopies, none of it colliding overhead. */
+/*
+ * A tree: a leaning trunk, and a mark saying where its crown goes. The trunk
+ * is collision and merges with the rest of the map; the crown — leaf clumps
+ * that sway in the wind — is drawn by src/gfx/foliage.js, which collects the
+ * marks when the map is built. The three stacked cones it used to be were the
+ * single most obviously fake thing in the game.
+ */
 function tree(x, z, scale = 1, rnd = Math.random) {
   const trunkH = 3.4 * scale;
   const lean = (rnd() - 0.5) * 0.16;
   const near = pickOf(CANOPY, rnd);
-  const far = pickOf(CANOPY, rnd);
+  pickOf(CANOPY, rnd); // the far canopy's colour, still drawn so the map's seeds do not move
   return [
     { ...cyl(x, z, 0.22 * scale, 0.44 * scale, trunkH, pickOf(TRUNK, rnd)), tilt: lean },
-    { ...cone(x, z, 2.4 * scale, 3.5 * scale, near, trunkH * 0.66), tilt: lean },
-    { ...cone(x, z, 1.8 * scale, 2.9 * scale, far, trunkH * 1.26), tilt: lean },
-    { ...cone(x, z, 1.1 * scale, 2.2 * scale, near, trunkH * 1.86), tilt: lean },
+    { t: "canopy", x, z, y: 0, h: trunkH, rad: 2.4 * scale, lean, colour: near, clip: false },
   ];
 }
 
@@ -2048,7 +2321,6 @@ const cityMarks = [];
 const townBoxes = [];
 const farmBoxes = [];
 const townLava = [];
-const magmaLava = [];
 const transitBoxes = [];
 const transitMarks = [];
 const transitLava = [];
@@ -2115,6 +2387,105 @@ function onRoute(x, z, margin = 11) {
 /** Drop anything a scatter put on the road. */
 const offRoute = (list) => list.filter((prop) => !prop || !onRoute(prop.x, prop.z));
 const farmMarks = [];
+
+const worksBoxes = [];
+const worksMarks = [];
+
+/* ── the ironworks ─────────────────────────────────────────────── */
+
+const CORRUGATED = [0x5a5f63, 0x4e5458, 0x63676a];
+const CONTAINER = [0x7a3a2a, 0x2c4a6a, 0x3a5a3a, 0x9a5a2a, 0x5a5a5a, 0x6a2a2a];
+
+/*
+ * A shed of corrugated steel the size of a football pitch end: walls that
+ * have rusted through in bays, a roof with whole panels gone — which is where
+ * the moonlight comes through in shafts — and racking down the middle.
+ */
+function warehouse(cx, cz, w, d, h, seed) {
+  const rnd = rngFrom(seed);
+  const wall = pickR(CORRUGATED, rnd);
+  const out = [
+    ...ruinWall(cx, cz - d / 2, "x", w, h, 0.4, wall, rnd, { gap: 0.2, low: 0.1 }),
+    ...ruinWall(cx, cz + d / 2, "x", w, h, 0.4, wall, rnd, { gap: 0.28, low: 0.12 }),
+    ...ruinWall(cx - w / 2, cz, "z", d, h, 0.4, wall, rnd, { gap: 0.2, low: 0.1 }),
+    ...ruinWall(cx + w / 2, cz, "z", d, h, 0.4, wall, rnd, { gap: 0.2, low: 0.1 }),
+  ];
+  // the roof, in panels, a third of them gone
+  const panels = Math.round(w / 4);
+  for (let i = 0; i < panels; i++) {
+    if (rnd() < 0.34) continue;
+    const px = cx - w / 2 + (i + 0.5) * (w / panels);
+    out.push({ ...box(px, cz, w / panels - 0.1, 0.18, d, 0x3f4448, 0, h), clip: false });
+  }
+  // steel trusses across, under the roof
+  for (let i = 0; i <= panels; i += 2) {
+    const px = cx - w / 2 + i * (w / panels);
+    out.push({ ...box(px, cz, 0.3, 0.5, d, 0x2f3438, 0, h - 0.6), clip: false });
+  }
+  // racking down the middle, and pallets and drums on the floor
+  for (let i = 0; i < 4; i++) {
+    const rx = cx - w * 0.3 + i * (w * 0.2);
+    out.push(box(rx, cz, 1.2, 4.2, d * 0.5, 0x8a5a2a, 0));
+    out.push(box(rx, cz - d * 0.1, 1.3, 0.7, 1.3, CRATE, 0, 4.2));
+  }
+  out.push(
+    ...scatter(10, seed + 3, (r2) =>
+      r2() < 0.5
+        ? box(cx + (r2() - 0.5) * w * 0.8, cz + (r2() - 0.5) * d * 0.7, 1.2, 0.9, 1.0, CRATE, r2() * 3)
+        : cyl(cx + (r2() - 0.5) * w * 0.8, cz + (r2() - 0.5) * d * 0.7, 0.32, 0.32, 0.9, 0x3a5a6a),
+    ),
+  );
+  return out;
+}
+
+/* Shipping containers, stacked one to three high in rows, with lanes between. */
+function containerYard(cx, cz, rows, cols, seed) {
+  const rnd = rngFrom(seed);
+  const out = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (rnd() < 0.22) continue; // a gap to run through
+      const along = rnd() < 0.8;
+      const x = cx + (c - (cols - 1) / 2) * 7.4 + (rnd() - 0.5) * 0.6;
+      const z = cz + (r - (rows - 1) / 2) * 4.6 + (rnd() - 0.5) * 0.4;
+      const high = rnd() < 0.5 ? 1 : rnd() < 0.7 ? 2 : 3;
+      for (let k = 0; k < high; k++) {
+        out.push(box(x + (rnd() - 0.5) * 0.3 * k, z, 6.1, 2.6, 2.44, pickR(CONTAINER, rnd), along ? 0 : Math.PI / 2 + (rnd() - 0.5) * 0.05, k * 2.6));
+      }
+    }
+  }
+  return out;
+}
+
+/* A storage tank with a ladder up its side and a ring of pipe round its base. */
+function tank(x, z, r, h, seed) {
+  const rnd = rngFrom(seed);
+  const col = pickR([0x8a8d90, 0x7a7e82, 0x6f7276], rnd);
+  return [
+    cyl(x, z, r, r, h, col),
+    { ...cyl(x, z, r * 1.02, r * 1.02, 0.3, 0x4a4e52, h), clip: false },
+    { ...box(x + r + 0.1, z, 0.08, h, 0.5, 0x3a3e42), clip: false },
+    { ...cyl(x, z, r * 0.25, r * 0.25, 1.2, 0x4a4e52, h + 0.3), clip: false },
+  ];
+}
+
+/* A furnace chimney: a landmark from anywhere on the map. */
+function smokestack(x, z, h) {
+  return [
+    cyl(x, z, 1.1, 1.6, h, 0x4a3a34),
+    { ...cyl(x, z, 1.25, 1.25, 0.5, 0x2a2420, h - 1.2), clip: false },
+  ];
+}
+
+/* Overhead pipework on stands. The pipe runs along x at height y; only the stands collide. */
+function pipeRun(x0, x1, z, y, r, col) {
+  const len = Math.abs(x1 - x0);
+  const mx = (x0 + x1) / 2;
+  const out = [{ ...cyl(mx, z, r, r, len, col, y - len / 2), tilt: Math.PI / 2, clip: false }];
+  for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x += 8) out.push(box(x, z, 0.3, y - r, 0.3, 0x3a3e42));
+  return out;
+}
+
 const townMarks = [];
 
 const MAPS = [
@@ -2353,6 +2724,62 @@ const MAPS = [
         const sz = 0.4 + rnd() * 0.6;
         return box(Math.cos(a) * d, Math.sin(a) * d, sz, 0.26, sz * 0.8, 0x4a4034, rnd() * 3);
       }),
+    ],
+  },
+  {
+    /*
+     * A steelworks that stopped the night it happened: the warehouse with its
+     * roof half gone, the container yard you can lose them in or be cornered
+     * in, the tanks, the furnace stacks you can see from anywhere, and the
+     * canteen block where the perks and the box ended up.
+     */
+    id: "works",
+    name: "Ironworks",
+    blurb:
+      "A dead steelworks: a roofless warehouse, a container yard of dead ends, storage tanks and the furnace stacks over all of it.",
+    half: 76,
+    ground: 0x3c3c3a,
+    sky: 0x121418,
+    fog: 0.011,
+    light: 0.62,
+    grade: "industrial",
+    start: [0, 40],
+    boxes: worksBoxes,
+    marks: worksMarks,
+    fires: [[-14, 30], [22, 16], [-6, -22], [34, -30], [-40, -4], [8, 46]],
+    props: () => [
+      // the canteen block: two floors, the perks and the box
+      ...house(-30, 26, 307, worksBoxes, worksMarks),
+      ...warehouse(10, -34, 40, 22, 8, 311),
+      ...containerYard(36, 10, 4, 3, 313),
+      ...tank(-38, -30, 4.6, 9, 317),
+      ...tank(-27, -38, 3.8, 8, 319),
+      ...tank(-44, -44, 3.2, 7, 323),
+      ...smokestack(-12, -52, 30),
+      ...smokestack(-2, -54, 26),
+      ...pipeRun(-44, -8, -20, 4.6, 0.45, 0x6a5040),
+      ...pipeRun(-20, 30, -12, 5.2, 0.32, 0x5a5f63),
+      // the perimeter fence, most of it standing
+      ...scatter(60, 331, (rnd) => {
+        const a = rnd() * Math.PI * 2;
+        const d = 64 + rnd() * 8;
+        if (rnd() > 0.75) return [];
+        return [box(Math.cos(a) * d, Math.sin(a) * d, 3.6, 2.2, 0.08, 0x5a5f63, a + Math.PI / 2)];
+      }).flat(),
+      // pallets, drums and skips across the yard
+      ...scatter(26, 337, (rnd) => {
+        const a = rnd() * Math.PI * 2;
+        const d = 10 + rnd() * 50;
+        const x = Math.cos(a) * d;
+        const z = Math.sin(a) * d;
+        const k = rnd();
+        if (k < 0.4) return [box(x, z, 1.2, 0.16, 1.0, 0x6b5233, rnd() * 3)];
+        if (k < 0.75) return [cyl(x, z, 0.32, 0.32, 0.9, pickR([0x3a5a6a, 0x6a2a2a, 0x4a4e52], rnd))];
+        return [box(x, z, 3.6, 1.4, 1.8, 0x3f5a3a, rnd() * 3)];
+      }).flat(),
+      // a lorry left at the loading bay
+      box(26, -18, 2.5, 2.8, 6.5, 0x2c4a6a, 0.2),
+      box(26.6, -21.2, 2.4, 2.2, 1.9, 0x3a3e42, 0.2),
     ],
   },
   {
@@ -2764,917 +3191,19 @@ const MAPS = [
       })),
     ],
   },
-  {
-    /*
-     * Backlot. Two houses facing each other across a road, and that is the
-     * whole map — you can walk it end to end in fifteen seconds, which is why
-     * it plays the way it does. Multiplayer only: there is nowhere to run to,
-     * so a horde would simply corner you.
-     */
-    id: "nuketown",
-    name: "Backlot",
-    mp: true,
-    blurb: "Two houses, one road, and nowhere to hide. Small and fast.",
-    half: 34,
-    ground: 0x8a7f66,
-    sky: 0x6f7f96,
-    fog: 0.004,
-    light: 1.15,
-    start: [0, 24],
-    fires: [],
-    props: () => [
-      // the two houses, facing each other down the road
-      ...house(-19, -15, 1201),
-      ...house(19, 15, 1213),
-
-      // the road itself, and the kerbs either side
-      ...scatter(18, 1217, (rnd) => {
-        const t = rnd();
-        return box((t - 0.5) * 56, (t - 0.5) * 56, 2.6, 0.12, 6, 0x4a4640, 0.79);
-      }),
-      // the two cars parked in the middle, which everyone fights over
-      ...scatter(2, 1223, (rnd) => {
-        const side = rnd() > 0.5 ? 1 : -1;
-        const x = side * 5;
-        const z = -side * 4;
-        return [
-          box(x, z, 4.6, 1.5, 2.1, rnd() > 0.5 ? 0xc4a02a : 0x2f5a86, 0.8),
-          { ...cyl(x + 1.6, z + 1, 0.7, 0.7, 0.4, 0x2a2622, 0.35), clip: false },
-          { ...cyl(x - 1.6, z - 1, 0.7, 0.7, 0.4, 0x2a2622, 0.35), clip: false },
-        ];
-      }).flat(),
-      // the bus at one end, the mannequins, and the fences round the edge
-      ...scatter(1, 1229, () => [
-        box(-24, 20, 9, 3.4, 3, 0xc9a227, 0.6),
-        box(24, -20, 4.6, 1.6, 2.2, 0x8a3a2a, 0.6),
-      ]).flat(),
-      ...scatter(14, 1231, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 18;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 0.4, 1.8, 0.4, 0xb0a894);
-      }),
-      // picket fences round the two gardens
-      ...scatter(46, 1237, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 26 + rnd() * 5;
-        if (rnd() > 0.82) return [];
-        return box(Math.cos(a) * d, Math.sin(a) * d, 2.6, 1.5, 0.16, 0x9a8f76, a + Math.PI / 2);
-      }).flat(),
-      // and a few crates and bins for cover in the open middle
-      ...scatter(12, 1241, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 6 + rnd() * 16;
-        const sz = 0.9 + rnd() * 0.7;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz, sz, sz, CRATE, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    /*
-     * Barrio. A packed neighbourhood: small concrete houses shoulder to
-     * shoulder, alleys between them barely wide enough to pass, and one open
-     * square in the middle that everything funnels into.
-     */
-    id: "slums",
-    name: "Barrio",
-    mp: true,
-    blurb: "Narrow alleys, packed houses, and one open square everything funnels into.",
-    half: 46,
-    ground: 0x6b6152,
-    sky: 0x8a9099,
-    fog: 0.0045,
-    light: 1.05,
-    start: [0, 34],
-    fires: [[0, 0]],
-    props: () => [
-      // the ring of houses, shoulder to shoulder
-      ...scatter(9, 1301, (rnd) => {
-        const a = (rnd() * Math.PI * 2);
-        const d = 24 + rnd() * 12;
-        return house(Math.cos(a) * d, Math.sin(a) * d, 1300 + Math.floor(rnd() * 900));
-      }).flat(),
-      // market stalls and awnings round the square
-      ...scatter(16, 1307, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 8 + rnd() * 8;
-        const x = Math.cos(a) * d;
-        const z = Math.sin(a) * d;
-        return [
-          box(x, z, 3.2, 0.9, 2, 0x8a5a3a, rnd() * 3),
-          { ...box(x, z, 3.6, 0.2, 2.4, 0xb84a3a, rnd() * 3, 2.4), clip: false },
-        ];
-      }).flat(),
-      // low walls and rubble making the alleys
-      ...scatter(40, 1311, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 12 + rnd() * 26;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 4, 2, 0.6, 0x7a7060, a);
-      }),
-      ...scatter(22, 1313, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 30;
-        const sz = 0.8 + rnd() * 0.8;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz, sz, sz, CRATE, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    /*
-     * Border. A small border town: a road through the middle, a garage at
-     * one end, shops down both sides, and enough open ground between them
-     * that crossing it is a decision.
-     */
-    id: "standoff",
-    name: "Border",
-    mp: true,
-    blurb: "A rural border town. A road through the middle and open ground you have to cross.",
-    half: 50,
-    ground: 0x7a6f57,
-    sky: 0x9aa3ad,
-    fog: 0.004,
-    light: 1.1,
-    start: [0, 38],
-    fires: [],
-    props: () => [
-      ...storefront(-22, 14, 16, 13, 1401, Math.PI / 2),
-      ...storefront(-22, -12, 15, 12, 1409, Math.PI / 2),
-      ...storefront(22, 12, 16, 13, 1417, -Math.PI / 2),
-      ...storefront(22, -14, 15, 12, 1423, -Math.PI / 2),
-      ...house(0, -34, 1429),
-      // the garage at the top of the road
-      ...scatter(1, 1433, () => [
-        box(0, 34, 18, 5, 12, 0x8d8272),
-        { ...box(0, 28.2, 18, 0.6, 4, 0x6b6d72, 0, 5), clip: false },
-      ]).flat(),
-      // vehicles and fences down the street
-      ...scatter(10, 1439, (rnd) => {
-        const side = rnd() > 0.5 ? 1 : -1;
-        return box(side * (7 + rnd() * 3), (rnd() - 0.5) * 50, 4.4, 1.5, 2, pickR([0x3f4a48, 0x53433a, 0x2f5a86], rnd), rnd() * 0.6);
-      }),
-      ...scatter(34, 1447, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 30 + rnd() * 14;
-        if (rnd() > 0.8) return [];
-        return box(Math.cos(a) * d, Math.sin(a) * d, 2.8, 1.5, 0.2, 0x6b5233, a + Math.PI / 2);
-      }).flat(),
-      ...scatter(16, 1451, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 26;
-        const sz = 0.9 + rnd() * 0.9;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 2, sz * 0.8, sz, 0x6f665b, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    /*
-     * Sea Change. A yacht: long and narrow, so the fight is always front to
-     * back. Rooms and a corridor down the middle, open deck at both ends, and
-     * water all round it that you cannot leave by.
-     */
-    id: "hijacked",
-    name: "Sea Change",
-    mp: true,
-    blurb: "A luxury yacht. Long, narrow, and the fight is always front to back.",
-    half: 40,
-    ground: 0x2a4258,
-    sky: 0x7fa7c4,
-    fog: 0.003,
-    light: 1.2,
-    start: [0, 26],
-    fires: [],
-    props: () => [
-      // the hull: a long deck with a rail all the way round
-      ...scatter(1, 1501, () => {
-        const out = [box(0, 0, 22, 1, 60, 0xd8d2c4)];
-        for (const side of [-1, 1]) {
-          for (let i = 0; i < 20; i++) {
-            out.push(box(side * 11, -29 + i * 3, 0.4, 1.1, 0.4, 0xb0a894, 0, 1));
-          }
-        }
-        // the pointed bow
-        out.push(box(0, 32, 14, 1, 8, 0xd8d2c4, 0.0));
-        return out;
-      }).flat(),
-      // the cabin block down the middle, with a corridor through it
-      ...scatter(1, 1509, () => {
-        const out = [];
-        for (const side of [-1, 1]) {
-          out.push(box(side * 7.5, 0, 0.5, 3.2, 34, 0xe4ded0, 0, 1));
-        }
-        out.push(box(0, -17.5, 15.5, 3.2, 0.5, 0xe4ded0, 0, 1));
-        // upper deck over the back half, reached from the sides
-        out.push({ ...box(0, -8, 15, 0.4, 20, 0xd8d2c4, 0, 4.2), clip: true });
-        for (let i = 0; i < 8; i++) {
-          out.push(box(9.5, -18 + i * 1.1, 2.4, (4.2 / 8) * (i + 1), 1.15, 0xd8d2c4));
-        }
-        return out;
-      }).flat(),
-      // furniture on the deck, and the pool at the back
-      ...scatter(14, 1511, (rnd) => {
-        const x = (rnd() - 0.5) * 18;
-        const z = (rnd() - 0.5) * 52;
-        return box(x, z, 1.6, 0.7, 1.6, rnd() > 0.5 ? 0xb9a37a : 0x8a8070, rnd() * 3);
-      }),
-      ...scatter(1, 1517, () => [box(0, -24, 9, 0.3, 7, 0x3f8fc4)]).flat(),
-      // railings, crates, loungers and lifebuoys — a yacht built from four
-      // big pieces reads as a floor, not a place to fight on
-      ...scatter(46, 1523, (rnd) => {
-        const x = (rnd() - 0.5) * 19;
-        const z = (rnd() - 0.5) * 56;
-        const sz = 0.6 + rnd() * 0.9;
-        return box(x, z, sz, sz * 1.2, sz, rnd() > 0.5 ? 0xc9c2b2 : 0x9a9484, rnd() * 3, 1);
-      }),
-      ...scatter(20, 1531, (rnd) => {
-        const side = rnd() > 0.5 ? 1 : -1;
-        const z = (rnd() - 0.5) * 50;
-        return box(side * 9, z, 0.5, 1.4, 2.4, 0xe4ded0, 0, 1);
-      }),
-    ],
-  },
-  {
-    id: "raid",
-    name: "Hillcrest",
-    mp: true,
-    blurb: "A Hollywood mansion. A courtyard in the middle, a pool, and rooms all round it.",
-    half: 46,
-    ground: 11049854,
-    sky: 10338525,
-    fog: 0.0035,
-    light: 1.2,
-    start: [0, 32],
-    fires: [],
-    props: () => [
-      ...house(0, -14, 1601),
-      ...house(-26, 16, 1607),
-      ...house(26, 16, 1613),
-      // the pool and the courtyard between them
-      ...scatter(1, 1619, () => [
-        box(0, 14, 14, 0.3, 9, 0x3f8fc4),
-        box(0, 14, 16, 0.5, 11, 0xd8d2c4),
-      ]).flat(),
-      ...scatter(30, 1621, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 26;
-        const sz = 0.9 + rnd() * 1.1;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.6, sz, sz, 0xb9a37a, rnd() * 3);
-      }),
-      ...scatter(26, 1627, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 26 + rnd() * 14;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 3, 2.4, 0.5, 0xc4b89a, a + Math.PI / 2);
-      }),
-    ],
-  },
-  {
-    id: "express",
-    name: "Terminus",
-    mp: true,
-    blurb: "A high-speed train station. Long platforms, glass, and a train through the middle.",
-    half: 52,
-    ground: 7304056,
-    sky: 2764856,
-    fog: 0.005,
-    light: 0.95,
-    start: [0, 40],
-    fires: [],
-    props: () => [
-      // the platforms either side of the track
-      ...scatter(1, 1701, () => [
-        box(-13, 0, 12, 1, 70, 0x8d8c88),
-        box(13, 0, 12, 1, 70, 0x8d8c88),
-        box(0, 0, 9, 0.3, 74, 0x3a3d42),
-      ]).flat(),
-      // the train standing in it
-      ...scatter(4, 1707, (rnd) => box(0, -26 + rnd() * 52, 7, 5, 16, 0xc9ccd0, 0, 0.4)),
-      // the station roof on its columns, and the benches
-      ...scatter(22, 1709, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 14 + rnd() * 24;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 0.8, 7, 0.8, 0xb0b4b8);
-      }),
-      ...scatter(24, 1713, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 14 + rnd() * 22;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 2.6, 0.9, 1, 0x6b6f74, rnd() * 3);
-      }),
-      ...scatter(20, 1717, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 16 + rnd() * 26;
-        const sz = 0.9 + rnd() * 0.8;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz, sz, sz, CRATE, rnd() * 3);
-      }),
-      // barriers, signage and luggage: a platform and a train is a floor,
-      // not somewhere to fight
-      ...scatter(40, 1721, (rnd) => {
-        const side = rnd() > 0.5 ? 1 : -1;
-        const z = (rnd() - 0.5) * 66;
-        return box(side * (9 + rnd() * 7), z, 2.4, 1.2, 0.4, 0x9aa0a6, rnd() > 0.5 ? 0 : Math.PI / 2);
-      }),
-      ...scatter(26, 1723, (rnd) => {
-        const side = rnd() > 0.5 ? 1 : -1;
-        const z = (rnd() - 0.5) * 60;
-        const sz = 0.6 + rnd() * 0.7;
-        return box(side * (10 + rnd() * 6), z, sz, sz * 1.3, sz, 0x4a4640, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    id: "plaza",
-    name: "Lagoon",
-    mp: true,
-    blurb: "A resort. Glass buildings, walkways, and a pool in the middle of it.",
-    half: 48,
-    ground: 12562060,
-    sky: 9422048,
-    fog: 0.003,
-    light: 1.25,
-    start: [0, 34],
-    fires: [],
-    props: () => [
-      ...storefront(-22, 10, 18, 14, 1801, Math.PI / 2),
-      ...storefront(22, -10, 18, 14, 1809, -Math.PI / 2),
-      ...house(0, -30, 1817),
-      ...scatter(1, 1823, () => [box(0, 4, 16, 0.3, 12, 0x3fb0d4), box(0, 4, 18, 0.5, 14, 0xe8e0cc)]).flat(),
-      ...scatter(34, 1831, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 8 + rnd() * 28;
-        const sz = 0.8 + rnd() * 1;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.7, sz * 0.8, sz, 0xd8cfae, rnd() * 3);
-      }),
-      ...scatter(22, 1847, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 20 + rnd() * 20;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 3.4, 3, 0.4, 0xa8c6d8, a + Math.PI / 2);
-      }),
-    ],
-  },
-  {
-    id: "yemen",
-    name: "Old Quarter",
-    mp: true,
-    blurb: "A hillside town. Rooftops above alleys, and long drops between the levels.",
-    half: 50,
-    ground: 10256982,
-    sky: 13218954,
-    fog: 0.0045,
-    light: 1.15,
-    start: [0, 36],
-    fires: [],
-    props: () => [
-      ...house(-20, 8, 1901),
-      ...house(18, -6, 1907),
-      ...house(-6, -28, 1913),
-      ...house(24, 24, 1919),
-      // terraces: the town steps down the hill rather than sitting flat
-      ...scatter(26, 1923, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 12 + rnd() * 28;
-        const h = 2 + rnd() * 5;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 7, h, 7, 0xa88a5c, rnd() * 3);
-      }),
-      ...scatter(34, 1931, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 30;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 3.4, 2.6, 0.6, 0x8d7346, a + Math.PI / 2);
-      }),
-      ...scatter(20, 1933, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 12 + rnd() * 26;
-        const sz = 0.8 + rnd() * 0.9;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz, sz, sz, CRATE, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    id: "turbine",
-    name: "Generator",
-    mp: true,
-    blurb: "A desert wind farm. Enormous turbines, and not much between them.",
-    half: 56,
-    ground: 11903095,
-    sky: 12766680,
-    fog: 0.004,
-    light: 1.2,
-    start: [0, 42],
-    fires: [],
-    props: () => [
-      // the turbines, tall enough to steer by
-      ...scatter(5, 2001, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 16 + rnd() * 30;
-        const x = Math.cos(a) * d;
-        const z = Math.sin(a) * d;
-        return [
-          cyl(x, z, 1.1, 2, 26, 0xe2e2e0),
-          { ...box(x, z, 30, 0.8, 1.2, 0xe2e2e0, rnd() * 3), y: 26, clip: false },
-        ];
-      }).flat(),
-      ...storefront(-24, -14, 15, 12, 2011, Math.PI / 2),
-      ...house(22, 16, 2017),
-      ...scatter(34, 2021, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 34;
-        const sz = 1 + rnd() * 1.6;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 2, sz * 0.8, sz * 1.4, 0x8d8272, rnd() * 3);
-      }),
-      ...scatter(26, 2027, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 14 + rnd() * 30;
-        return rocks(Math.cos(a) * d, Math.sin(a) * d, 1 + rnd() * 1.6, rnd);
-      }).flat(),
-    ],
-  },
-  {
-    id: "cargo",
-    name: "Dockside",
-    mp: true,
-    blurb: "A shipping port. Containers stacked into corridors, and cranes over them.",
-    half: 50,
-    ground: 6251368,
-    sky: 7766156,
-    fog: 0.0045,
-    light: 1.05,
-    start: [0, 38],
-    fires: [],
-    props: () => [
-      // containers, stacked: the corridors between them are the map
-      ...scatter(46, 2101, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 8 + rnd() * 34;
-        const x = Math.round(Math.cos(a) * d / 7) * 7;
-        const z = Math.round(Math.sin(a) * d / 7) * 7;
-        const stack = rnd() > 0.68 ? 2 : 1;
-        const col = pickR([0xb04a2a, 0x2a6ba0, 0x3f8a4a, 0xc4a02a], rnd);
-        return box(x, z, 6.4, 2.9 * stack, 2.9, col, rnd() > 0.5 ? 0 : Math.PI / 2);
-      }),
-      // the cranes over the yard
-      ...scatter(2, 2111, (rnd) => {
-        const x = (rnd() - 0.5) * 60;
-        return [
-          box(x, -30, 1.2, 22, 1.2, 0xc4a02a),
-          box(x, 30, 1.2, 22, 1.2, 0xc4a02a),
-          { ...box(x, 0, 2, 1.4, 62, 0xc4a02a), y: 22, clip: false },
-        ];
-      }).flat(),
-      ...scatter(22, 2117, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 32;
-        const sz = 0.9 + rnd() * 0.9;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz, sz, sz, CRATE, rnd() * 3);
-      }),
-      // more containers, off the grid this time, so the corridors are not all
-      // straight lines
-      ...scatter(34, 2121, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 12 + rnd() * 34;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 6.4, 2.9, 2.9,
-          pickR([0xb04a2a, 0x2a6ba0, 0x3f8a4a, 0x8d8272], rnd), rnd() * 3);
-      }),
-      ...scatter(24, 2129, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 14 + rnd() * 30;
-        return cyl(Math.cos(a) * d, Math.sin(a) * d, 0.9, 1, 2.2, 0x5e4632);
-      }),
-    ],
-  },
-  {
-    id: "aftermath",
-    name: "Ashfall",
-    mp: true,
-    blurb: "A city knocked down. The rubble is the map — what fell became the way through.",
-    half: 54,
-    ground: 5525834,
-    sky: 8023910,
-    fog: 0.006,
-    light: 0.9,
-    start: [0, 39],
-    fires: [],
-    props: () => [
-      ...ruinBlock(-22, 16, 2201),
-      ...ruinBlock(24, -14, 2207),
-      ...ruinBlock(-6, -32, 2213),
-      ...ruinBlock(30, 28, 2219),
-      ...scatter(4, 2221, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        return house(Math.cos(a) * (30 + rnd() * 12), Math.sin(a) * (30 + rnd() * 12), 2221 + Math.floor(rnd() * 800));
-      }).flat(),
-      ...scatter(44, 2227, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 8 + rnd() * 36;
-        const sz = 1.2 + rnd() * 1.2;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, sz * 0.9, sz, 0x6f665b, rnd() * 3);
-      }),
-      ...scatter(26, 2237, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 12 + rnd() * 32;
-        const sz = 1.6 + rnd() * 1.6;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 1.4, sz, 0x3a332e, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    id: "overflow",
-    name: "Highwater",
-    mp: true,
-    blurb: "A flooded city. Water where the streets were, and the buildings are the dry ground.",
-    half: 52,
-    ground: 3820114,
-    sky: 9082272,
-    fog: 0.005,
-    light: 1,
-    start: [0, 37],
-    fires: [],
-    props: () => [
-      ...scatter(6, 2301, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        return house(Math.cos(a) * (24 + rnd() * 14), Math.sin(a) * (24 + rnd() * 14), 2301 + Math.floor(rnd() * 800));
-      }).flat(),
-      ...scatter(1, 2309, () => [box(0, 0, 46, 0.25, 46, 0x2f6a86)]).flat(),
-      ...scatter(40, 2311, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 34;
-        const sz = 1.3 + rnd() * 1.3;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 1.1, sz, 0x5f574e, rnd() * 3);
-      }),
-      ...scatter(20, 2317, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 14 + rnd() * 30;
-        const sz = 1.1 + rnd() * 1.1;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 1.6, sz, 0x2a3634, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    id: "drone",
-    name: "Canopy",
-    mp: true,
-    blurb: "Jungle outside, a facility inside. The two never look like the same place.",
-    half: 50,
-    ground: 3097382,
-    sky: 4872762,
-    fog: 0.007,
-    light: 0.85,
-    start: [0, 36],
-    fires: [],
-    props: () => [
-      ...storefront(-18, 8, 20, 16, 2401, Math.PI / 2),
-      ...storefront(18, -8, 20, 16, 2409, -Math.PI / 2),
-      ...scatter(30, 2417, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 26 + rnd() * 18;
-        return tree(Math.cos(a) * d, Math.sin(a) * d, 0.9 + rnd() * 0.9, rnd);
-      }).flat(),
-      ...scatter(30, 2423, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 30;
-        const sz = 1.1 + rnd() * 1.1;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 1.2, sz, 0x5a5f66, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    id: "meltdown",
-    name: "Coolant",
-    mp: true,
-    blurb: "A power station. Cooling towers, pipework, and platforms above the floor.",
-    half: 52,
-    ground: 7040884,
-    sky: 9410464,
-    fog: 0.005,
-    light: 1,
-    start: [0, 37],
-    fires: [],
-    props: () => [
-      ...scatter(3, 2501, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 20 + rnd() * 16;
-        const x = Math.cos(a) * d;
-        const z = Math.sin(a) * d;
-        return [cyl(x, z, 7, 9, 22, 0xb0b4b8), { ...cone(x, z, 10, 6, 0x9aa0a6, 22), clip: false }];
-      }).flat(),
-      ...storefront(0, -30, 18, 14, 2509, 0),
-      ...scatter(36, 2511, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 32;
-        const sz = 1.4 + rnd() * 1.4;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 2, sz, 0x7a7f84, rnd() * 3);
-      }),
-      // pipework and walkways: three cooling towers and a shed is a yard,
-      // not a place with corners to fight round
-      ...scatter(40, 2531, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 12 + rnd() * 30;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 8, 0.9, 0.9, 0x8a8d90, a);
-      }),
-      ...scatter(30, 2537, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 14 + rnd() * 28;
-        return cyl(Math.cos(a) * d, Math.sin(a) * d, 1, 1.1, 3.2, 0x6b6f74);
-      }),
-      ...scatter(22, 2519, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 14 + rnd() * 28;
-        const sz = 0.9 + rnd() * 0.9;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 3.4, sz, 0x5a5f66, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    id: "downhill",
-    name: "Whiteout",
-    mp: true,
-    blurb: "A ski resort. Snow, lodges, and a slope that decides which way a fight goes.",
-    half: 54,
-    ground: 14673644,
-    sky: 12111069,
-    fog: 0.004,
-    light: 1.3,
-    start: [0, 39],
-    fires: [],
-    props: () => [
-      ...scatter(5, 2601, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        return house(Math.cos(a) * (24 + rnd() * 14), Math.sin(a) * (24 + rnd() * 14), 2601 + Math.floor(rnd() * 800));
-      }).flat(),
-      ...scatter(34, 2609, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 34;
-        const sz = 1.4 + rnd() * 1.4;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 1.2, sz, 0xe8eef2, rnd() * 3);
-      }),
-      ...scatter(24, 2617, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 18 + rnd() * 24;
-        return box(Math.cos(a) * d, Math.sin(a) * d, 0.4, 4.5, 0.4, 0x6b5233);
-      }),
-    ],
-  },
-  {
-    id: "hydro",
-    name: "Spillway",
-    mp: true,
-    blurb: "A dam. Concrete on a scale that makes everything on it feel small.",
-    half: 54,
-    ground: 9080208,
-    sky: 8366020,
-    fog: 0.004,
-    light: 1.1,
-    start: [0, 39],
-    fires: [],
-    props: () => [
-      ...scatter(1, 2701, () => [
-        box(0, 0, 96, 9, 14, 0xb0b4b8),
-        box(0, -22, 96, 0.3, 26, 0x2f6a86),
-      ]).flat(),
-      ...storefront(-24, 20, 16, 13, 2709, Math.PI / 2),
-      ...storefront(24, 20, 16, 13, 2717, -Math.PI / 2),
-      ...scatter(32, 2719, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 12 + rnd() * 30;
-        const sz = 1.3 + rnd() * 1.3;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 1.4, sz, 0x9aa0a6, rnd() * 3);
-      }),
-      ...scatter(18, 2729, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 16 + rnd() * 26;
-        const sz = 0.9 + rnd() * 0.9;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 3, sz, 0x6b6f74, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    id: "mirage",
-    name: "Duneshadow",
-    mp: true,
-    blurb: "A resort the desert is taking back. Half the rooms are full of sand.",
-    half: 50,
-    ground: 12888184,
-    sky: 14205850,
-    fog: 0.006,
-    light: 1.2,
-    start: [0, 36],
-    fires: [],
-    props: () => [
-      ...scatter(5, 2801, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        return house(Math.cos(a) * (22 + rnd() * 14), Math.sin(a) * (22 + rnd() * 14), 2801 + Math.floor(rnd() * 800));
-      }).flat(),
-      ...scatter(40, 2809, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 8 + rnd() * 34;
-        const sz = 1.6 + rnd() * 1.6;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 1.1, sz, 0xc9b28a, rnd() * 3);
-      }),
-      ...scatter(24, 2819, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 12 + rnd() * 30;
-        const sz = 2.2 + rnd() * 2.2;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 2.4, sz, 0xb59a70, rnd() * 3);
-      }),
-    ],
-  },
-  {
-    id: "magma",
-    name: "Cinderfall",
-    lava: magmaLava,
-    mp: true,
-    blurb: "A town under a volcano. Lava through the streets, and it burns.",
-    half: 48,
-    ground: 4866104,
-    sky: 7027242,
-    fog: 0.006,
-    light: 0.95,
-    start: [0, 35],
-    fires: [],
-    props: () => [
-      ...scatter(5, 2901, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        return house(Math.cos(a) * (22 + rnd() * 12), Math.sin(a) * (22 + rnd() * 12), 2901 + Math.floor(rnd() * 800));
-      }).flat(),
-      ...lavaCrack(magmaLava, 0, 8, 22, 5, 0.1).flat(),
-      ...lavaCrack(magmaLava, -16, -14, 5, 18, 0.3).flat(),
-      ...lavaCrack(magmaLava, 18, -6, 5, 16, -0.4).flat(),
-      ...lavaCrack(magmaLava, 0, -30, 20, 5, 0).flat(),
-      ...scatter(32, 2909, (rnd) => {
-        const a = rnd() * Math.PI * 2;
-        const d = 10 + rnd() * 30;
-        const sz = 1.2 + rnd() * 1.2;
-        return box(Math.cos(a) * d, Math.sin(a) * d, sz * 1.8, 1.1, sz, 0x5a5044, rnd() * 3);
-      }),
-    ],
-  },
 ];
 
-/*
- * The two sides do not share maps. A zombies map needs somewhere to run a
- * horde in circles; a multiplayer map wants to be small enough to find people
- * in. Backlot would corner you in a wave and the Bus route would be an empty
- * field with two players in it.
- */
-const ZOMBIE_MAPS = MAPS.filter((m) => !m.mp);
-const MP_MAPS = MAPS.filter((m) => m.mp);
+// every map is a zombies map; the name stays because the menus read it
+const ZOMBIE_MAPS = MAPS;
 const mapById = (id) => MAPS.find((m) => m.id === id) ?? MAPS[0];
 
-/*
- * Surface texture for every prop in the world, drawn in code.
- *
- * Until now every surface was one flat colour, which is why the game read as
- * coloured boxes rather than as buildings — a real wall is never one value.
- * Drawing the texture into a canvas at load costs nothing to download, which
- * matters more here than anywhere: the whole game is two hundred kilobytes and
- * opens before most web games have finished asking the network for anything.
- *
- * Three things are happening on each tile, and each does a different job:
- *
- *   grain    stops a face being uniform, so light across it has something to
- *            catch
- *   streaks  give the surface a direction, which is what makes stone read as
- *            stone rather than as grey
- *   edges    a darker border, which is the important one — box faces meet at
- *            invisible seams when everything is the same colour, and this is
- *            what lets you see one block ending and the next beginning
- */
-let detailMap = null;
-
-/*
- * One detail map for every surface in the game.
- *
- * The first version baked each prop's colour into its own texture and then
- * ALSO set that colour on the material — and three multiplies the two, so
- * everything rendered at roughly colour squared. A brown crate came out about
- * two and a half times too dark, which is why the world looked muddy rather
- * than dim.
- *
- * So the texture is grey now and carries only the detail. It sits around white
- * so that multiplying by it leaves the colour where the map author put it, and
- * it is built once and shared by all forty-odd materials on a map rather than
- * one canvas per colour.
- *
- * Three things on it, each doing a different job. Grain stops a face being
- * uniform, so light across it has something to catch. Streaks give the surface
- * a direction, which is what makes stone read as stone rather than as grey.
- * And the darker border, which is the important one: box faces meet at
- * invisible seams when everything is one value, and the border is what lets
- * you see where one block ends and the next begins.
- */
-function detailTexture() {
-  if (detailMap) return detailMap;
-
-  const size = 128; // it is grain, not a photograph
-  const c = document.createElement("canvas");
-  c.width = c.height = size;
-  const g = c.getContext("2d");
-
-  g.fillStyle = "#ffffff";
-  g.fillRect(0, 0, size, size);
-
-  for (let i = 0; i < 2600; i++) {
-    const k = 200 + Math.random() * 55;
-    g.fillStyle = `rgba(${k | 0},${k | 0},${k | 0},0.5)`;
-    g.fillRect(Math.random() * size, Math.random() * size, 1.6, 1.6);
-  }
-
-  for (let i = 0; i < 26; i++) {
-    const x = Math.random() * size;
-    g.strokeStyle = `rgba(150,150,150,${0.06 + Math.random() * 0.12})`;
-    g.lineWidth = 1 + Math.random() * 3;
-    g.beginPath();
-    g.moveTo(x, 0);
-    g.lineTo(x + (Math.random() - 0.5) * 12, size);
-    g.stroke();
-  }
-
-  const grad = g.createLinearGradient(0, 0, 0, size);
-  grad.addColorStop(0, "rgba(255,255,255,0.10)");
-  grad.addColorStop(1, "rgba(0,0,0,0.10)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, size, size);
-  g.strokeStyle = "rgba(0,0,0,0.34)";
-  g.lineWidth = 4;
-  g.strokeRect(0, 0, size, size);
-  g.strokeStyle = "rgba(0,0,0,0.13)";
-  g.lineWidth = 2;
-  g.strokeRect(3, 3, size - 6, size - 6);
-
-  detailMap = new THREE.CanvasTexture(c);
-  detailMap.wrapS = detailMap.wrapT = THREE.RepeatWrapping;
-  // painted in perceptual values, so it has to be read as such
-  detailMap.colorSpace = THREE.SRGBColorSpace;
-  detailMap.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  return detailMap;
-}
-
-const skies = new Map();
-
-/*
- * A sky, rather than a flat colour behind everything. Real air is darker
- * overhead than at the horizon, and without that the ground meets nothing and
- * the world has no depth behind it. The horizon takes a little of the ground's
- * colour, the way haze does.
- */
-function skyTexture(skyHex, groundHex) {
-  const key = `${skyHex}:${groundHex}`;
-  if (skies.has(key)) return skies.get(key);
-
-  const c = document.createElement("canvas");
-  c.width = 4; // it only varies vertically, so it needs no width
-  c.height = 256;
-  const g = c.getContext("2d");
-  const top = new THREE.Color(skyHex).multiplyScalar(0.55);
-  const mid = new THREE.Color(skyHex);
-  const low = new THREE.Color(skyHex).lerp(new THREE.Color(groundHex), 0.45);
-
-  const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, `#${top.getHexString()}`);
-  grad.addColorStop(0.55, `#${mid.getHexString()}`);
-  grad.addColorStop(1, `#${low.getHexString()}`);
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 4, 256);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  skies.set(key, tex);
-  return tex;
-}
-
-/*
- * Cached, which it was not: clearMap disposes materials, and in three that
- * does not dispose their textures — so every map change leaked a 256 square
- * texture and its canvas. The key has to carry HALF as well as the colour,
- * because the repeat is set from it and differs per map.
- */
-const grounds = new Map();
-
-function groundTexture(hex) {
-  const key = `${hex}:${HALF}`;
-  if (grounds.has(key)) return grounds.get(key);
-
-  const c = document.createElement("canvas");
-  c.width = c.height = 256;
-  const g = c.getContext("2d");
-  const base = new THREE.Color(hex);
-  const rgb = (k) =>
-    `${(base.r * 255 * k) | 0},${(base.g * 255 * k) | 0},${(base.b * 255 * k) | 0}`;
-  g.fillStyle = `rgb(${rgb(1)})`;
-  g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 5200; i++) {
-    g.fillStyle = `rgba(${rgb(0.8 + Math.random() * 0.45)},${Math.random() * 0.6})`;
-    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  g.strokeStyle = "rgba(0,0,0,0.5)";
-  g.lineWidth = 3;
-  g.strokeRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace; // painted in sRGB, so say so
-  tex.repeat.set(HALF, HALF);
-  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  grounds.set(key, tex);
-  return tex;
-}
+/* The braziers' fires, handed back to the effects module when the map goes. */
+const brazierFires = [];
 
 function clearMap() {
+  for (const f of brazierFires) f?.remove?.();
+  brazierFires.length = 0;
+  fx.clear();
   if (!mapGroup) return;
   mapGroup.traverse((o) => {
     if (!o.isMesh) return;
@@ -3688,7 +3217,81 @@ function clearMap() {
   obstacles.length = 0;
   blockers.length = 0;
   fires.length = 0;
-  flames.length = 0;
+}
+
+/*
+ * The map palettes that mean something definite. Taught once, the first time
+ * a map is built — the palettes are declared well above, but the surfaces are
+ * baked when the renderer is made, and this must run after both.
+ */
+let surfacesLearned = false;
+function learnSurfaces() {
+  if (surfacesLearned) return;
+  surfacesLearned = true;
+  teach(TRUNK, "bark");
+  teach([0x3a3028], "bark");
+  teach(ROCK, "rock");
+  teach(CONCRETE, "concrete");
+  teach(HOUSE_PALETTES.map((p) => p[0]), "plaster");
+  teach(HOUSE_PALETTES.map((p) => p[1]), "brick");
+  teach(TIMBER, "planks");
+  teach([PLANK], "planks");
+  teach([ADOBE], "plaster");
+}
+
+/* What the sky over a map looks like, from the colours the map was given. */
+function skyLookFor(def) {
+  const c = new THREE.Color(def.sky);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl, THREE.SRGBColorSpace);
+  const day = hsl.l > 0.3;
+  const hex = (col) => col.getHex(THREE.SRGBColorSpace);
+  if (day) {
+    return {
+      day: true,
+      zenith: hex(c.clone().offsetHSL(0.02, 0.15, -0.22)),
+      horizon: hex(c.clone().offsetHSL(0, -0.05, 0.08)),
+      ground: hex(new THREE.Color(def.ground).multiplyScalar(0.6)),
+      moon: 0xfff0d8,
+      elevation: 0.95,
+      bearing: -0.7,
+      cloud: 0.42,
+      stars: 0,
+    };
+  }
+  return {
+    day: false,
+    zenith: hex(c.clone().multiplyScalar(0.32)),
+    horizon: hex(c.clone().multiplyScalar(1.5).lerp(new THREE.Color(def.ground), 0.15)),
+    ground: hex(new THREE.Color(def.ground).multiplyScalar(0.25)),
+    moon: 0xb8c8f0,
+    elevation: 0.52,
+    bearing: -0.85,
+    cloud: 0.5,
+    stars: 1,
+  };
+}
+
+/* A colour grade to suit the place: the woods cold, the streets sodium-warm. */
+function gradeFor(def) {
+  const id = def.id ?? "";
+  if (/forest|wood|canopy/.test(id)) return "forest";
+  if (/farm|field/.test(id)) return "farm";
+  if (/deep|well|mine|vault/.test(id)) return "deep";
+  if (/bus|town|street|city/.test(id)) return "town";
+  return "industrial";
+}
+
+/* Give a plain box world-scale UVs, a tile every four metres on every face. */
+function worldUvBox(geo, w, h, d, tile = 4) {
+  const uv = geo.attributes.uv;
+  const span = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let v = 0; v < uv.count; v++) {
+    const [su, sv] = span[Math.floor(v / 4)] ?? [1, 1];
+    uv.setXY(v, uv.getX(v) * (su / tile), uv.getY(v) * (sv / tile));
+  }
+  uv.needsUpdate = true;
+  return geo;
 }
 
 function buildMap(def) {
@@ -3731,38 +3334,69 @@ function buildMap(def) {
    * that the ground meets nothing and the world has no depth to it. A gradient
    * costs one small canvas and is the cheapest depth in the game.
    */
-  scene.background = skyTexture(def.sky, def.ground);
-  scene.fog = new THREE.FogExp2(def.sky, def.fog);
+  /*
+   * The sky is a dome now (src/gfx/sky.js), and the same dome is the
+   * environment every surface reflects. Night maps get a moon, stars and
+   * drifting cloud; a daylight map gets a sun.
+   */
+  learnSurfaces();
+  const look = skyLookFor(def);
+  mapLook = look;
+  sky.set(look);
+  scene.background = new THREE.Color(look.horizon);
+  scene.environment = sky.bakeEnvironment(renderer);
+  // the night sky is dim, so it is turned up as a fill rather than left as a mirror
+  scene.environmentIntensity = look.day ? 1.0 : 2.5;
+  fogLook = { color: new THREE.Color(def.sky), density: def.fog };
+  frameState.fog.color.set(def.sky);
+  frameState.fog.density = def.fog * (look.day ? 1.1 : 1.45);
+  frameState.fog.falloff = look.day ? 0.06 : 0.11;
+  frameState.moonDir.copy(sky.moonDir);
+  frameState.moonCol.setHex(look.moon).multiplyScalar(look.day ? 1.4 : 0.9);
+  frameState.exposure = look.day ? 1.0 : 1.45;
+  renderer.toneMappingExposure = frameState.exposure;
+  frameState.rays = look.day ? 0.5 : 1;
+  frameState.grade = def.grade ?? (look.day ? "town" : gradeFor(def));
+  syncFog();
 
-  mapGroup.add(new THREE.HemisphereLight(0x3d5273, 0x0a0d12, 0.9));
+  mapGroup.add(new THREE.HemisphereLight(look.day ? 0x9ab4d8 : 0x40557a, look.day ? 0x4a4236 : 0x1a1612, look.day ? 0.9 : 0.85));
 
-  const moon = new THREE.DirectionalLight(0xa8c0e0, def.light);
-  moon.position.set(HALF * 0.8, HALF * 1.6, -HALF * 0.6);
+  /*
+   * One light from the sky, casting shadows round wherever you are rather
+   * than across the whole map: the same shadow map spread over a box the size
+   * of the play area was a metre to a texel, which is why shadows were blobs.
+   */
+  const moon = new THREE.DirectionalLight(look.moon, (look.day ? 3.2 : 2.8) * def.light);
   moon.castShadow = true;
-  moon.shadow.mapSize.set(768, 768);
-  const s = HALF + 12;
-  Object.assign(moon.shadow.camera, { left: -s, right: s, top: s, bottom: -s, far: s * 4 });
+  const size = preset().shadowSize;
+  moon.shadow.mapSize.set(size, size);
+  const s = 34;
+  Object.assign(moon.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 160 });
   moon.shadow.camera.updateProjectionMatrix();
-  moon.shadow.bias = -0.0012;
+  moon.shadow.bias = -0.0004;
+  moon.shadow.normalBias = 0.035;
   mapGroup.add(moon);
+  mapGroup.add(moon.target);
+  moonLight = moon;
 
+  const gk = groundKind(def.ground);
   const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(HALF * 2, HALF * 2),
-    new THREE.MeshStandardMaterial({ map: groundTexture(def.ground), roughness: 0.96 }),
+    groundGeometry(HALF, gk),
+    groundMaterial(def.ground, HALF, { kind: gk, wet: look.day ? 0.25 : 0.65, mossAmt: gk === "earth" ? 0.5 : 0 }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   mapGroup.add(floor);
   blockers.push(floor);
 
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x2c3038, roughness: 0.92 });
+  const wallMat = materialFor(0x2c3038, "box", { kind: "concrete" });
   for (const [px, pz, sx, sz] of [
     [0, -HALF, HALF * 2, 1],
     [0, HALF, HALF * 2, 1],
     [-HALF, 0, 1, HALF * 2],
     [HALF, 0, 1, HALF * 2],
   ]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(sx, 7, sz), wallMat);
+    const wall = new THREE.Mesh(worldUvBox(new THREE.BoxGeometry(sx, 7, sz), sx, 7, sz), wallMat);
     wall.position.set(px, 3.5, pz);
     wall.castShadow = wall.receiveShadow = true;
     mapGroup.add(wall);
@@ -3781,16 +3415,18 @@ function buildMap(def) {
    * the colour they are given.
    */
   const SELF_LIT = new Set([LAVA_DEEP, LAVA_HOT]);
-  const matFor = (hex) => {
-    if (!mats.has(hex)) {
+  const matFor = (hex, shape = "box") => {
+    const key = `${hex}:${shape}`;
+    if (!mats.has(key)) {
       mats.set(
-        hex,
+        key,
         SELF_LIT.has(hex)
-          ? new THREE.MeshBasicMaterial({ color: hex })
-          : new THREE.MeshLambertMaterial({ color: hex, map: detailTexture(), vertexColors: true }),
+          ? // brighter than white, so the bloom makes it glow
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(2.4) })
+          : materialFor(hex, shape, { vertexColors: true }),
       );
     }
-    return mats.get(hex);
+    return mats.get(key);
   };
 
   /*
@@ -3806,7 +3442,13 @@ function buildMap(def) {
   const vpos = new THREE.Vector3();
   const vscale = new THREE.Vector3();
 
+  const canopies = [];
   for (const p of builtProps) {
+    // a tree's crown is foliage, not geometry: collected and grown below
+    if (p.t === "canopy") {
+      canopies.push(p);
+      continue;
+    }
     const src = p.t === "cyl" ? UNIT_CYL : p.t === "cone" ? UNIT_CONE : UNIT_BOX;
     const rad = p.t === "cone" ? p.rad : p.rb;
     const sx = p.t === "box" ? p.w : rad;
@@ -3883,9 +3525,10 @@ function buildMap(def) {
     shaped.setAttribute("color", new THREE.BufferAttribute(tint, 3));
 
     const cast = p.clip !== false; // canopies and rafters cast nothing
-    const key = `${p.c}:${cast}`;
+    const shape = p.t === "cyl" ? "cyl" : p.t === "cone" ? "cone" : "box";
+    const key = `${p.c}:${cast}:${shape}`;
     let bucket = buckets.get(key);
-    if (!bucket) buckets.set(key, (bucket = { colour: p.c, cast, geos: [] }));
+    if (!bucket) buckets.set(key, (bucket = { colour: p.c, cast, shape, geos: [] }));
     bucket.geos.push(shaped);
 
     if (p.clip === false) continue;
@@ -3910,14 +3553,16 @@ function buildMap(def) {
   for (const bucket of buckets.values()) {
     const merged = mergeGeometries(bucket.geos, false);
     for (const g of bucket.geos) g.dispose();
-    const mesh = new THREE.Mesh(merged, matFor(bucket.colour));
+    const mesh = new THREE.Mesh(merged, matFor(bucket.colour, bucket.shape));
     mesh.castShadow = bucket.cast;
     mesh.receiveShadow = true;
     mapGroup.add(mesh);
     blockers.push(mesh);
   }
 
+  braziers.length = 0;
   for (const [bx, bz] of def.fires) {
+    braziers.push({ x: bx, z: bz });
     // the barrel always stands; whether it lights the street depends on how
     // many are already doing so
     const light = budgetLight(0xff7a2a, 2.6, 22);
@@ -3928,8 +3573,8 @@ function buildMap(def) {
     }
 
     const barrel = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.5, 0.45, 1.1, 12),
-      new THREE.MeshStandardMaterial({ color: 0x3a2b22, roughness: 0.9 }),
+      new THREE.CylinderGeometry(0.5, 0.45, 1.1, 18),
+      materialFor(0x5a4636, "cyl", { kind: "metal" }),
     );
     barrel.position.set(bx, 0.55, bz);
     barrel.castShadow = true;
@@ -3942,21 +3587,8 @@ function buildMap(def) {
      * paler, so it reads hot in the middle; now that bloom exists they glow
      * for nothing.
      */
-    const flame = new THREE.Group();
-    const outer = new THREE.Mesh(
-      new THREE.ConeGeometry(0.4, 1.25, 7),
-      new THREE.MeshBasicMaterial({ color: 0xff7a1e, transparent: true, opacity: 0.92 }),
-    );
-    outer.position.y = 0.62;
-    const inner = new THREE.Mesh(
-      new THREE.ConeGeometry(0.2, 0.8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffe08a }),
-    );
-    inner.position.y = 0.5;
-    flame.add(outer, inner);
-    flame.position.set(bx, 1.05, bz);
-    mapGroup.add(flame);
-    flames.push({ group: flame, phase: Math.random() * 9 });
+    // the fire itself is the effects module's: licking flame and rising smoke
+    brazierFires.push(fx.addFire(new THREE.Vector3(bx, 1.08, bz), 0.9));
     blockers.push(barrel);
     obstacles.push({
       x: bx, z: bz, hw: 0.55, hd: 0.55, bottom: 0, top: 1.1, cos: 1, sin: 0,
@@ -3965,11 +3597,18 @@ function buildMap(def) {
 
   // ── supply crates ──
   mysteryBoxes.length = 0;
-  // a free-for-all has no points, so nothing in it can be bought
-  for (const b of game.dm ? [] : def.boxes ?? []) {
+  for (const b of def.boxes ?? []) {
     const crate = new THREE.Mesh(
       UNIT_BOX,
-      new THREE.MeshLambertMaterial({ color: 0x6b4f2a, emissive: 0x2a1c06 }),
+      // planks, glowing faintly from inside: the one crate worth walking to
+      new THREE.MeshStandardMaterial({
+        color: 0x8a6436,
+        map: materialFor(0x8a6436, "box", { kind: "planks" }).map,
+        normalMap: materialFor(0x8a6436, "box", { kind: "planks" }).normalMap,
+        roughness: 0.75,
+        emissive: 0xffb43c,
+        emissiveIntensity: 0.18,
+      }),
     );
     crate.scale.set(1.7, 1.15, 1.2);
     crate.position.set(b.x, b.y + 0.58, b.z);
@@ -3993,7 +3632,57 @@ function buildMap(def) {
   buildBus();
   spawnGhosts();
   buildGrid(); // everything is placed — index it for fast lookups
+  growFoliage(def, canopies, gk);
 }
+
+/*
+ * The living part of a map: crowns on the trees, bushes round them, and grass
+ * wherever the ground is earth and nothing is standing on it.
+ */
+let foliage = null;
+function growFoliage(def, canopies, groundKindNow) {
+  foliage?.dispose();
+  foliage = null;
+  const rnd = rngFrom((def.half ?? 50) * 7919 + canopies.length);
+  const trees = canopies.map((c) => ({
+    x: c.x, z: c.z, y: c.y ?? 0, height: c.h, radius: c.rad, lean: c.lean, colour: c.colour, kind: "conifer",
+  }));
+  const bushes = [];
+  const free = (x, z, r) => spotIsClear(x, z, r) && !(lavaPools.length && inLava(x, z));
+  // undergrowth round the trees, and scattered where the ground is open
+  for (const t of trees) {
+    if (rnd() < 0.35) {
+      const a = rnd() * Math.PI * 2;
+      const x = t.x + Math.cos(a) * (1.6 + rnd() * 2);
+      const z = t.z + Math.sin(a) * (1.6 + rnd() * 2);
+      if (free(x, z, 0.8)) bushes.push({ x, z, radius: 0.6 + rnd() * 0.7, colour: t.colour });
+    }
+  }
+  const earth = groundKindNow === "earth" && def.id !== "buried";
+  if (earth) {
+    for (let i = 0; i < (trees.length ? 30 : 14); i++) {
+      const x = (rnd() * 2 - 1) * HALF * 0.9;
+      const z = (rnd() * 2 - 1) * HALF * 0.9;
+      if (free(x, z, 1)) bushes.push({ x, z, radius: 0.5 + rnd() * 0.8, colour: pickOf(CANOPY, rnd) });
+    }
+  }
+  if (!trees.length && !bushes.length && !earth) return;
+  const grass = earth
+    ? {
+        colour: new THREE.Color(def.ground).lerp(new THREE.Color(0x4a6a2a), 0.45).getHex(),
+        density: def.grass ?? (trees.length ? 1 : 0.6),
+        avoid: (x, z) =>
+          !spotIsClear(x, z, 0.25) ||
+          (lavaPools.length && inLava(x, z)) ||
+          braziers.some((b) => Math.hypot(b.x - x, b.z - z) < 1.2),
+      }
+    : null;
+  foliage = createFoliage({ scene, renderer, half: HALF, quality: gfx.level, trees, bushes, grass });
+  mapGroup.add(foliage.group);
+}
+
+/* Where the braziers burn, for the hazard check. Filled by buildMap. */
+const braziers = [];
 
 const STEP = 0.35; // anything this low is stepped over, not bumped into
 
@@ -4123,67 +3812,66 @@ function pushOut(pos, radius, feetY = 0, height = 1.75) {
 }
 
 // ── weapon viewmodels ────────────────────────────────────────────
-const gunMetal = new THREE.MeshStandardMaterial({
-  color: 0x24262b,
-  roughness: 0.45,
-  metalness: 0.75,
-});
-const gunGrip = new THREE.MeshStandardMaterial({
-  color: 0x171a1f,
-  roughness: 0.85,
-});
-
-function part(w, h, d, x, y, z, mat) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z);
-  return m;
-}
-
-/* which silhouette each gun is built to */
-const RIFLE_LOOK = new Set([
-  "m27", "mp7", "lsat", "ballista",
-  "mtar", "type25", "m27", "scarh", "swat556", "faldsw", "smr",
-  "msmc", "mp7", "pdw57", "skorpion", "chicom", "vectork10", "peacekeeper",
-  "lsat", "qbb", "hamr", "mk48",
-  "dsr50", "ballista", "xpr50",
-]);
-const PISTOL_LOOK = new Set(["fiveseven", "tac45", "fiveseven", "tac45", "b23r", "kap40"]);
+/*
+ * A first-person weapon: the detailed model from src/gfx/guns.js — real
+ * silhouettes, moving parts, a muzzle and an ejection port — held in the
+ * hands of the arms below. The group it returns is still the thing the sway,
+ * recoil and aiming code moves about; everything inside it is the module's.
+ */
+/*
+ * Everything held in first person hangs off this rather than off the camera.
+ *
+ * Aiming narrows the field of view to zoom the world — and the gun in your
+ * hands was drawn through the same lens, so a 3× zoom made it three times the
+ * size and it filled the screen. Shooters draw the weapon at a fixed field of
+ * view instead. Squashing this group across and up by exactly the zoom does
+ * the same thing: a point at (x, y, z) in front of the eye shrunk to
+ * (kx, ky, z) projects through the narrow lens where it would through the
+ * wide one. The world zooms; what you are holding does not. The arms solve
+ * onto the grips in their own group's frame, so the squash cancels out there.
+ */
+const vmRoot = new THREE.Group();
+camera.add(vmRoot);
+const vmTan = (fov) => Math.tan(THREE.MathUtils.degToRad(fov) / 2);
 
 function buildViewmodel(id) {
-  const g = new THREE.Group();
-  if (id === "knife") {
-    g.add(part(0.05, 0.14, 0.44, 0, 0, -0.2, gunMetal)); // blade
-    g.add(part(0.04, 0.05, 0.12, 0, -0.05, -0.44, gunMetal)); // point
-    g.add(part(0.07, 0.09, 0.2, 0, -0.06, 0.06, gunGrip)); // handle
-  } else if (PISTOL_LOOK.has(id)) {
-    g.add(part(0.09, 0.1, 0.36, 0, 0, -0.12, gunMetal)); // slide
-    g.add(part(0.08, 0.2, 0.1, 0, -0.14, 0.03, gunGrip)); // grip
-  } else if (id === "olympia") {
-    g.add(part(0.06, 0.07, 0.86, -0.035, 0.01, -0.34, gunMetal)); // left barrel
-    g.add(part(0.06, 0.07, 0.86, 0.035, 0.01, -0.34, gunMetal)); // right barrel
-    g.add(part(0.1, 0.1, 0.2, 0, -0.02, 0.12, gunGrip)); // breech
-    g.add(part(0.08, 0.19, 0.1, 0, -0.14, 0.16, gunGrip)); // grip
-  } else if (RIFLE_LOOK.has(id)) {
-    g.add(part(0.08, 0.1, 0.72, 0, 0, -0.28, gunMetal)); // receiver
-    g.add(part(0.05, 0.05, 0.3, 0, 0.01, -0.78, gunMetal)); // barrel
-    g.add(part(0.08, 0.19, 0.1, 0, -0.14, 0.02, gunGrip)); // grip
-    g.add(part(0.07, 0.18, 0.12, 0, -0.13, -0.24, gunGrip)); // magazine
-    g.add(part(0.07, 0.11, 0.26, 0, -0.02, 0.2, gunGrip)); // stock
-  } else {
-    g.add(part(0.11, 0.12, 0.8, 0, 0, -0.3, gunMetal)); // body
-    g.add(part(0.07, 0.07, 0.34, 0, -0.09, -0.5, gunGrip)); // pump
-    g.add(part(0.09, 0.2, 0.11, 0, -0.14, 0.06, gunGrip)); // grip
-  }
+  const model = buildWeaponModel(id);
+  vmodels[id] = model;
+  const g = model.group;
   g.position.set(0.26, -0.24, -0.5);
   g.visible = false;
   g.traverse((o) => (o.castShadow = false));
-  camera.add(g);
+  vmRoot.add(g);
   return g;
 }
 
-const viewmodels = Object.fromEntries(
-  WEAPONS.map((w) => [w.id, buildViewmodel(w.id)]),
+/* The detailed models behind the viewmodel groups, by id, for their muzzle and ejection points. */
+const vmodels = {};
+
+/*
+ * Built the first time each is needed rather than all thirty-nine at start-up:
+ * a detailed gun takes a few milliseconds to make, and the whole armoury
+ * up front was most of a second on a tablet before the menu could appear.
+ * Reading viewmodels[id] builds it; Object.values() sees only the ones made.
+ */
+const WEAPON_IDS = new Set(WEAPONS.map((w) => w.id));
+const viewmodels = new Proxy(
+  {},
+  {
+    get(made, id) {
+      if (typeof id === "string" && !(id in made) && WEAPON_IDS.has(id)) made[id] = buildViewmodel(id);
+      return made[id];
+    },
+  },
 );
+// the two everyone starts with, and the knife that is always to hand
+void viewmodels.pistol;
+void viewmodels.knife;
+
+/* The arms that hold whichever of them is out, on the camera beside it. */
+const fpArms = buildArms();
+vmRoot.add(fpArms.group);
+let wasScoped = false;
 
 /*
  * A budget for dynamic lights, because they are what was making the big maps
@@ -4200,7 +3888,9 @@ const viewmodels = Object.fromEntries(
  * all: an emissive material glows on its own for nothing. Lights are for
  * things that light their surroundings, and there is a hard ceiling on those.
  */
-const LIGHT_BUDGET = 7;
+// six of the map's own, plus the two the effects module lends to flashes and
+// blasts: the same eight a frame paid for before it existed
+const LIGHT_BUDGET = 6;
 let lightsUsed = 0;
 
 /** A light, if there is room in the budget. Returns null when there is not. */
@@ -4210,134 +3900,188 @@ function budgetLight(colour, intensity, distance) {
   return new THREE.PointLight(colour, intensity, distance, 2);
 }
 
-const muzzleLight = new THREE.PointLight(0xffd28a, 0, 9, 2);
-muzzleLight.position.set(0.26, -0.2, -1.1);
-camera.add(muzzleLight);
-
 // ── effects pools ────────────────────────────────────────────────
-const bloodGeo = new THREE.BoxGeometry(0.07, 0.07, 0.07);
+// never drawn: which of the two is handed to spatter() says blood or dirt
 const bloodMat = new THREE.MeshBasicMaterial({ color: 0x8e1414 });
 const dirtMat = new THREE.MeshBasicMaterial({ color: 0x4a3a26 });
-const blood = [];
-for (let i = 0; i < 130; i++) {
-  const m = new THREE.Mesh(bloodGeo, bloodMat);
-  m.visible = false;
-  scene.add(m);
-  blood.push({ mesh: m, vel: new THREE.Vector3(), life: 0 });
-}
-let bloodCursor = 0;
 
 function spatter(at, dir, count, mat = bloodMat) {
-  for (let i = 0; i < count; i++) {
-    const p = blood[bloodCursor];
-    bloodCursor = (bloodCursor + 1) % blood.length;
-    p.mesh.material = mat;
-    p.mesh.position.copy(at);
-    p.mesh.visible = true;
-    p.life = 0.55 + Math.random() * 0.35;
-    p.vel
-      .copy(dir)
-      .multiplyScalar(1.6 + Math.random() * 3)
-      .add(
-        new THREE.Vector3(
-          (Math.random() - 0.5) * 4,
-          Math.random() * 3.4,
-          (Math.random() - 0.5) * 4,
-        ),
-      );
+  // drawn by the effects module: a spray of blood, or dirt kicked up
+  if (!at) return;
+  if (mat === dirtMat) fx.dirt(at, count);
+  else fx.blood(at, dir ?? FX_UP, count, { headshot: count >= 14 });
+}
+
+/*
+ * Blood running out of a wound, rather than thrown off by the impact.
+ *
+ * spatter() fires particles outward along the shot at two to five metres a
+ * second, which reads as the spray of the hit. This drops them instead: almost
+ * no sideways speed, started just inside the body and already falling, and
+ * living long enough to be watched. It is what makes a stab leave something
+ * behind once the spray has gone.
+ */
+function bleedFrom(at, count) {
+  if (at) fx.bleed(at, count);
+}
+
+/*
+ * Taking one apart at the waist.
+ *
+ * A zombie is already built in two pieces — `body` carries the torso, head and
+ * arms, and the legs hang off the group under it — so cutting one in half is
+ * re-parenting rather than cutting: `body` is lifted out into the scene with
+ * its world transform kept, and from then on the two halves fall under their
+ * own momentum. The legs stay where they were and buckle.
+ *
+ * The top half is NOT a hitbox any more. It is off the zombie's group, so the
+ * torso and head meshes it carries have to come out of the raycast list or you
+ * would go on shooting a piece of scenery that no longer has any health.
+ */
+function cutInHalf(z, dir) {
+  // a crawler has nothing below the waist left to cut away
+  if (!z.rig || z.halved || z.crawler) return;
+  z.halved = true;
+
+  // the spine comes off the hips and takes the top half with it
+  const body = z.rig.cut(scene);
+  const at = body.position.clone();
+  unregisterZombie(z);
+
+  z.topHalf = body;
+  z.topVel = dir
+    .clone()
+    .setY(0)
+    .normalize()
+    .multiplyScalar(1.1 + Math.random() * 0.8)
+    .add(new THREE.Vector3((Math.random() - 0.5) * 1.1, 2.1 + Math.random(), (Math.random() - 0.5) * 1.1));
+  z.topSpin = new THREE.Vector3(
+    2 + Math.random() * 3,
+    (Math.random() - 0.5) * 3,
+    (Math.random() - 0.5) * 4,
+  );
+
+  // the cut itself: a burst along the blade, then it pours out of both ends
+  spatter(at, dir, 18);
+  bleedFrom(at, 16);
+  setTimeout(() => bleedFrom(at, 10), 120);
+}
+
+/*
+ * Legs blown off. A blast that does not kill a zombie outright can take both
+ * legs off at the thigh, and it keeps coming: flat on its front, dragging
+ * itself along by the arms (the crawl is posed in src/gfx/anim.js; the shader
+ * takes the legs away). Slower, low to the ground, and it can no longer climb
+ * or leap — so it is a different threat rather than a lesser one: it is under
+ * your sights, and easy to forget about until it has your ankle.
+ *
+ * The bosses and anything still clawing out of the earth are left whole.
+ */
+function crawlerChance(z, near, quiet) {
+  if (z.crawler || z.halved || z.dying > 0 || z.hp <= 0 || z.rising > 0 || !z.rig) return 0;
+  if (ZOMBIE_TYPES[z.kind]?.boss) return 0;
+  // the closer to the middle of it, the likelier; an arc's small burst rarely does it
+  return (quiet ? 0.12 : 0.42) * (0.35 + 0.65 * near);
+}
+
+function makeCrawler(z) {
+  z.crawler = true;
+  z.speed = Math.min(z.speed * 0.45, 1.7);
+  z.climbing = false;
+  z.leapT = 0;
+  z.rig.uniforms.uLegs.value = 1;
+  // its shadow is the length of a body lying down now, not the width of two feet
+  z.rig.blob?.scale.set(0.8, 1, 1.5);
+  // the shins are not there to be shot any more
+  for (const hb of z.rig.hitboxes) {
+    if (!hb.parent?.name.startsWith("shin")) continue;
+    const i = hitboxes.indexOf(hb);
+    if (i !== -1) hitboxes.splice(i, 1);
+  }
+  const at = new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 0.35, z.group.position.z);
+  spatter(at, FX_UP, 18);
+  bleedFrom(at, 14);
+  setTimeout(() => bleedFrom(at, 10), 160);
+  setTimeout(() => bleedFrom(at, 6), 420);
+  sfx.screech(new THREE.Vector3(at.x, at.y + 0.2, at.z), z.persona?.seed / 100);
+}
+
+/*
+ * The blade keeps what it has been used on.
+ *
+ * game.knifeBlood climbs with every zombie the knife touches and stays put for
+ * the rest of the run, so a knife you have been living off looks like it. Steel
+ * goes dark red, and loses its polish as it goes — wet blood is not a mirror,
+ * so roughness climbs while metalness drops.
+ */
+const KNIFE_BLOOD_PER_HIT = 0.14;
+
+/*
+ * Two attacks, and which one you get is decided by your feet.
+ *
+ * Running, you have no time to wind up: the knife goes straight in, stays in
+ * while you close, and is dragged back out — a full second, and the wound is
+ * left behind pouring. Standing, you have the room to swing, so it is one cut
+ * across that takes the zombie apart in half the time.
+ *
+ * Both are longer than the old 0.55s cooldown, so `swing` sets the cooldown
+ * from whichever it picked. An animation that can be re-triggered partway
+ * through reads as a stutter rather than an attack.
+ */
+const STAB_TIME = 1.0;
+const SLASH_TIME = 0.5;
+
+function paintKnife() {
+  const k = Math.min(1, Math.max(0, game.knifeBlood ?? 0));
+  // the detailed blade stains from its edge and point inward
+  setKnifeBlood(k);
+}
+
+/*
+ * The flash at the muzzle and the brass out of the side. Taken from the
+ * gun's own muzzle and ejection port when its model says where they are,
+ * otherwise from where a gun would be.
+ */
+const muzzleWorld = new THREE.Vector3();
+const ejectWorld = new THREE.Vector3();
+const camRight = new THREE.Vector3();
+const camUp = new THREE.Vector3();
+const casingVel = new THREE.Vector3();
+function muzzleFlash(w) {
+  const e = camera.matrixWorld.elements;
+  camRight.set(e[0], e[1], e[2]);
+  camUp.set(e[4], e[5], e[6]);
+  const vm = vmodels[curSlot().id];
+  if (vm?.muzzle && view.mode === 0) vm.muzzle.getWorldPosition(muzzleWorld);
+  else muzzleWorld.copy(camera.position).addScaledVector(camDir, 0.75).addScaledVector(camRight, 0.18).addScaledVector(camUp, -0.12);
+  const colour = w.blast?.colour ?? (w.id === "raygun" ? 0x6bff8a : w.id === "raygun2" ? 0xb86bff : w.id === "infinitysprayer" ? 0xffa040 : 0xffc070);
+  const scale = w.pellets > 1 ? 1.5 : w.projectile ? 1.3 : /pistol|fiveseven|tac45|b23r|kap40|executioner/.test(w.id) ? 0.8 : 1;
+  fx.muzzle(muzzleWorld, camDir, scale, colour);
+  // brass, from anything that has a case to throw
+  if (!w.projectile && !w.wind && !w.melee && !/raygun|jetgun|olympia|r870|stakeout|krm262|executioner/.test(w.id)) {
+    if (vm?.eject && view.mode === 0) vm.eject.getWorldPosition(ejectWorld);
+    else ejectWorld.copy(muzzleWorld).addScaledVector(camDir, -0.35);
+    casingVel.copy(camRight).multiplyScalar(1.8 + Math.random()).addScaledVector(camUp, 1.4 + Math.random() * 0.8).addScaledVector(camDir, -0.4);
+    fx.casing(ejectWorld, casingVel);
   }
 }
 
-const tracers = [];
-for (let i = 0; i < 14; i++) {
-  const geo = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(),
-    new THREE.Vector3(),
-  ]);
-  const mat = new THREE.LineBasicMaterial({
-    color: 0xffe0a0,
-    transparent: true,
-    opacity: 0,
-  });
-  const line = new THREE.Line(geo, mat);
-  line.frustumCulled = false;
-  scene.add(line);
-  tracers.push({ line, life: 0 });
+/* What a bullet struck, for the kind of impact it throws up. */
+function surfaceOf(obj) {
+  const kind = obj?.material?.userData?.kind;
+  if (kind === "metal") return "metal";
+  if (kind === "planks" || kind === "bark") return "wood";
+  if (kind === "earth" || obj?.geometry?.type === "PlaneGeometry") return "dirt";
+  return "stone";
 }
-let tracerCursor = 0;
 
 function tracer(from, to) {
-  const t = tracers[tracerCursor];
-  tracerCursor = (tracerCursor + 1) % tracers.length;
-  const pos = t.line.geometry.attributes.position;
-  pos.setXYZ(0, from.x, from.y, from.z);
-  pos.setXYZ(1, to.x, to.y, to.z);
-  pos.needsUpdate = true;
-  t.life = 0.06;
-  t.line.material.opacity = 0.85;
+  fx.tracer(from, to);
 }
 
 // ── zombies ──────────────────────────────────────────────────────
 const zombies = [];
 const hitboxes = []; // raycast targets, mapped back via userData
-
-const ZOMBIE_TONES = [0x7f9b63, 0x8aa06b, 0x6f8f5c, 0x93a173];
-
-/*
- * Rotting skin, drawn once and shared by every zombie.
- *
- * Flat Lambert colour is what makes them read as toys: real skin is blotchy,
- * and dead skin is blotchier still. This paints mottling, dark rot patches and
- * veins onto white, so the material's own colour still comes through the
- * multiply — the prop textures were baked with the colour in them once and
- * everything came out about 2.4x too dark. White base, colour on the material.
- */
-let rotTex = null;
-function rotTexture() {
-  if (rotTex) return rotTex;
-  const c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const x = c.getContext("2d");
-  x.fillStyle = "#fff";
-  x.fillRect(0, 0, 128, 128);
-
-  // uneven mottling, the blotchiness of skin that stopped circulating
-  for (let i = 0; i < 260; i++) {
-    const r = 3 + Math.random() * 13;
-    x.fillStyle = `rgba(${90 + Math.random() * 90 | 0},${100 + Math.random() * 70 | 0},70,${0.05 + Math.random() * 0.12})`;
-    x.beginPath();
-    x.arc(Math.random() * 128, Math.random() * 128, r, 0, 7);
-    x.fill();
-  }
-  // deeper patches where the flesh has gone
-  for (let i = 0; i < 26; i++) {
-    x.fillStyle = `rgba(60,50,35,${0.16 + Math.random() * 0.2})`;
-    x.beginPath();
-    x.arc(Math.random() * 128, Math.random() * 128, 2 + Math.random() * 7, 0, 7);
-    x.fill();
-  }
-  // veins, dark and branching under the surface
-  x.strokeStyle = "rgba(70,60,80,0.3)";
-  for (let i = 0; i < 22; i++) {
-    let px = Math.random() * 128;
-    let py = Math.random() * 128;
-    x.lineWidth = 0.4 + Math.random() * 0.8;
-    x.beginPath();
-    x.moveTo(px, py);
-    for (let k = 0; k < 4; k++) {
-      px += (Math.random() - 0.5) * 22;
-      py += (Math.random() - 0.5) * 22;
-      x.lineTo(px, py);
-    }
-    x.stroke();
-  }
-  rotTex = new THREE.CanvasTexture(c);
-  rotTex.colorSpace = THREE.SRGBColorSpace;
-  rotTex.wrapS = rotTex.wrapT = THREE.RepeatWrapping;
-  return rotTex;
-}
-const SHIRTS = [0xcfc3a4, 0xbdb191, 0xd6cdb2, 0xc2b79b];
-const PANTS = [0x4a3b2e, 0x554438, 0x3f342a];
 
 const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
@@ -4352,217 +4096,31 @@ const CLIMB_SPEED = 2.3; // how fast they haul themselves up a wall
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
 const UNIT_CYL = new THREE.CylinderGeometry(0.62, 1, 1, 8); // tapered, for trunks
 const UNIT_CONE = new THREE.ConeGeometry(1, 1, 7); // low-poly canopy
-/*
- * Round shapes for the parts of a body that are round. Declared above
- * SHARED_GEO because SHARED_GEO reads them — putting them below is the
- * declaration-order trap this file has fallen into four times now, and it
- * halts the whole module rather than failing where it is used.
- */
-const UNIT_SPHERE = new THREE.SphereGeometry(0.5, 10, 7);
-const UNIT_LIMB = new THREE.CylinderGeometry(0.42, 0.5, 1, 7);
-
-const SHARED_GEO = [UNIT_SPHERE, UNIT_LIMB, UNIT_BOX, UNIT_CYL, UNIT_CONE];
+const SHARED_GEO = [UNIT_BOX, UNIT_CYL, UNIT_CONE];
 
 /*
- * A rounder shape for the parts of a body that are round.
+ * A zombie: a sculpted, skinned body from src/gfx/humanoid.js, dressed and
+ * wounded at random so that no two in a crowd are the same.
  *
- * Arms, legs and heads are not boxes, and building them out of boxes is most
- * of why the zombies read as furniture rather than as people. A sphere for the
- * skull and a tapered cylinder for a limb costs a handful of triangles each
- * and changes the silhouette entirely — and the silhouette is all you get at
- * the distance you usually see them.
+ * The specials keep a build that tells you what they are from across the map
+ * — the Big Dude is a brute, the fat one is heavy, the fast ones are thin —
+ * and the ordinary dead come in all three.
  */
+const ZOMBIE_BUILD = {
+  fat: "heavy",
+  bigdude: "brute",
+  runner: "slim",
+  finisher: "slim",
+  hopper: "slim",
+};
 
-/** Like piece, but round: "limb" tapers, "ball" is a skull or a joint. */
-function shapedPiece(parent, kind, w, h, d, x, y, z, mat, shadow = false) {
-  const m = new THREE.Mesh(kind === "ball" ? UNIT_SPHERE : UNIT_LIMB, mat);
-  m.scale.set(w, h, d);
-  m.position.set(x, y, z);
-  m.castShadow = shadow;
-  parent.add(m);
-  return m;
-}
-
-function piece(parent, w, h, d, x, y, z, mat, shadow = false) {
-  const m = new THREE.Mesh(UNIT_BOX, mat);
-  m.scale.set(w, h, d);
-  m.position.set(x, y, z);
-  m.castShadow = shadow;
-  parent.add(m);
-  return m;
-}
-
-/*
- * Low-poly zombie: green skin, glowing eyes in dark sockets, hanging jaw,
- * a torn shirt over ragged trousers, bare feet, hunched with both arms
- * reaching forward.
- */
 function buildZombie(kind) {
-  // the roster reads at a glance: ninjas in black, bosses in their own colours
-  const LOOK = {
-    finisher: { skin: 0x6f7a68, shirt: 0x14161a, pants: 0x0d0f12 },
-    fat:      { skin: 0x8aa06b, shirt: 0x9a8f6a, pants: 0x4a4030 },
-    bigdude:  { skin: 0x6f8f5c, shirt: 0x5a4a3a, pants: 0x33291f },
-    reviver:  { skin: 0x93a173, shirt: 0x6a3f5a, pants: 0x38243a },
-    marksman: { skin: 0x74855f, shirt: 0x3f4a34, pants: 0x2e3626 },
-    hopper:   { skin: 0x7f9b63, shirt: 0x4a5a3a, pants: 0x2f3a26 },
-  };
-  const look = LOOK[kind];
-
-  const skin = new THREE.MeshLambertMaterial({
-    color: look?.skin ?? pick(ZOMBIE_TONES),
-    map: rotTexture(),
-    transparent: true,
-    // the Marksman blends into the treeline until it fires
-    opacity: kind === "marksman" ? 0.45 : 1,
-  });
-  const shirt = new THREE.MeshLambertMaterial({
-    color: look?.shirt ?? pick(SHIRTS),
-    map: rotTexture(), // the same grime on the clothes
-    transparent: true,
-    opacity: kind === "marksman" ? 0.45 : 1,
-  });
-  const pants = new THREE.MeshLambertMaterial({
-    color: look?.pants ?? pick(PANTS),
-    map: rotTexture(),
-    transparent: true,
-    opacity: kind === "marksman" ? 0.45 : 1,
-  });
-  const blood = new THREE.MeshLambertMaterial({ color: 0x6e1a16, transparent: true });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x141a10, transparent: true });
-  const teeth = new THREE.MeshLambertMaterial({ color: 0xd8d2bc, transparent: true });
-  const bone = new THREE.MeshLambertMaterial({ color: 0xbdb49a, transparent: true });
-  const eye = new THREE.MeshLambertMaterial({
-    color: 0x101010,
-    emissive: 0xfff4c0,
-    transparent: true,
-  });
-
-  const g = new THREE.Group();
-
-  // ── legs: trousers to mid-shin, then bare green and bare feet ──
-  const buildLeg = (side) => {
-    const hip = new THREE.Group();
-    hip.position.set(0.15 * side, 0.95, 0);
-    shapedPiece(hip, "ball", 0.28, 0.26, 0.28, 0, 0, 0, pants); // hip joint
-    shapedPiece(hip, "limb", 0.27, 0.52, 0.29, 0, -0.25, 0, pants, true); // thigh
-    shapedPiece(hip, "ball", 0.23, 0.2, 0.23, 0, -0.5, 0, pants); // knee
-    shapedPiece(hip, "limb", 0.22, 0.3, 0.24, 0, -0.62, 0.01, pants, true); // shin
-    // torn hem
-    piece(hip, 0.23, 0.07, 0.25, 0, -0.76, 0.01, pants);
-    shapedPiece(hip, "limb", 0.2, 0.18, 0.21, 0, -0.85, 0.01, skin); // bare shin
-    piece(hip, 0.2, 0.1, 0.34, 0, -0.9, 0.09, skin, true); // foot
-    piece(hip, 0.18, 0.05, 0.07, 0, -0.9, 0.27, skin); // toes
-    g.add(hip);
-    return hip;
-  };
-  const legL = buildLeg(-1);
-  const legR = buildLeg(1);
-
-  // ── body, hunched forward ──────────────────────────────────────
-  const body = new THREE.Group();
-  body.position.set(0, 0.95, 0);
-  body.rotation.x = 0.24;
-  g.add(body);
-
-  const torso = piece(body, 0.62, 0.5, 0.36, 0, 0.25, 0, shirt, true);
-  piece(body, 0.68, 0.13, 0.37, 0, 0.52, 0, shirt, true); // shoulders
-  piece(body, 0.2, 0.1, 0.2, 0, 0.6, 0, skin); // neck
-  // torn shirt hem
-  piece(body, 0.64, 0.09, 0.37, 0, -0.02, 0, shirt);
-  piece(body, 0.18, 0.1, 0.37, -0.2, -0.08, 0, shirt);
-  piece(body, 0.16, 0.08, 0.37, 0.18, -0.09, 0, shirt);
-  // exposed midriff and bloodstains
-  piece(body, 0.5, 0.12, 0.3, 0, -0.06, 0, skin);
-  piece(body, 0.16, 0.13, 0.02, -0.13, 0.3, 0.185, blood);
-  piece(body, 0.11, 0.09, 0.02, 0.16, 0.14, 0.185, blood);
-  piece(body, 0.13, 0.1, 0.02, 0.1, 0.44, 0.185, blood);
-
-  // ── head ───────────────────────────────────────────────────────
-  const head = shapedPiece(body, "ball", 0.37, 0.42, 0.36, 0, 0.82, 0.01, skin, true);
-  piece(body, 0.34, 0.07, 0.06, 0, 0.9, 0.16, skin); // brow ridge
-  piece(body, 0.1, 0.09, 0.05, -0.09, 0.845, 0.16, dark); // sockets
-  piece(body, 0.1, 0.09, 0.05, 0.09, 0.845, 0.16, dark);
-  piece(body, 0.06, 0.055, 0.03, -0.09, 0.845, 0.185, eye); // glowing eyes
-  piece(body, 0.06, 0.055, 0.03, 0.09, 0.845, 0.185, eye);
-  piece(body, 0.19, 0.13, 0.05, 0, 0.7, 0.15, dark); // open mouth
-  piece(body, 0.17, 0.025, 0.03, 0, 0.755, 0.165, teeth); // upper teeth
-  piece(body, 0.17, 0.025, 0.03, 0, 0.655, 0.165, teeth); // lower teeth
-  piece(body, 0.24, 0.1, 0.18, 0, 0.63, 0.08, skin); // hanging jaw
-
-  // ── arms: reaching forward, fingers spread ─────────────────────
-  const buildArm = (side, droop) => {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(0.36 * side, 0.46, 0);
-    shoulder.rotation.x = droop;
-    shoulder.rotation.z = 0.12 * side;
-    shoulder.userData.rest = droop; // the swing is measured from here
-    shapedPiece(shoulder, "ball", 0.2, 0.19, 0.2, 0, 0.02, 0, shirt); // shoulder
-    shapedPiece(shoulder, "limb", 0.17, 0.42, 0.17, 0, -0.2, 0, skin, true); // upper arm
-    piece(shoulder, 0.18, 0.14, 0.18, 0, -0.02, 0, shirt); // torn sleeve
-    shapedPiece(shoulder, "ball", 0.15, 0.14, 0.15, 0, -0.4, 0, skin); // elbow
-    shapedPiece(shoulder, "limb", 0.15, 0.38, 0.15, 0, -0.58, 0, skin, true); // forearm
-    piece(shoulder, 0.15, 0.1, 0.19, 0, -0.81, 0.03, skin); // palm
-    for (let f = 0; f < 3; f++) {
-      piece(shoulder, 0.035, 0.05, 0.13, -0.045 + f * 0.045, -0.82, 0.17, skin);
-    }
-    body.add(shoulder);
-    return shoulder;
-  };
-  const armL = buildArm(-1, -1.32);
-  const armR = buildArm(1, -1.02); // one arm lower, like the reference
-
-  /*
-   * Wounds, dealt at random, so no two of them are the same corpse.
-   *
-   * Bosses are left whole — you need to recognise a Big Dude across a field at
-   * a glance, and a missing arm changes the silhouette that tells you to run.
-   * Walkers get one injury each, drawn from four, which is enough that a crowd
-   * stops looking like a row of copies.
-   */
-  if (!look) {
-    const hurt = Math.floor(Math.random() * 5);
-    if (hurt === 0) {
-      // ribs through a hole in the side
-      const sd = Math.random() < 0.5 ? -1 : 1;
-      piece(body, 0.2, 0.24, 0.03, 0.16 * sd, 0.22, 0.18, blood);
-      for (let r = 0; r < 3; r++) {
-        piece(body, 0.17, 0.028, 0.02, 0.16 * sd, 0.14 + r * 0.07, 0.195, bone);
-      }
-    } else if (hurt === 1) {
-      // an arm gone below the elbow, the bone left sticking out
-      const arm = Math.random() < 0.5 ? armL : armR;
-      for (const c of [...arm.children]) if (c.position.y < -0.45) arm.remove(c);
-      shapedPiece(arm, "limb", 0.06, 0.16, 0.06, 0, -0.5, 0, bone);
-      piece(arm, 0.16, 0.06, 0.16, 0, -0.42, 0, blood);
-    } else if (hurt === 2) {
-      // scalped, skull showing above the brow
-      piece(body, 0.3, 0.12, 0.28, 0, 0.96, 0, bone);
-      piece(body, 0.24, 0.04, 0.06, 0, 0.9, 0.14, blood);
-    } else if (hurt === 3) {
-      // gut wound, and what has run down from it
-      piece(body, 0.22, 0.18, 0.03, 0.04, 0.06, 0.18, blood);
-      piece(body, 0.09, 0.3, 0.02, 0.04, -0.12, 0.185, blood);
-    }
-    // and a jaw hanging crooked on some of them
-    if (Math.random() < 0.3) head.rotation.z = (Math.random() - 0.5) * 0.3;
-  }
-
-  const mats = [skin, shirt, pants, blood, dark, teeth, eye, bone];
-  return {
-    group: g,
-    torso,
-    head,
-    body,
-    armL,
-    armR,
-    legL,
-    legR,
-    skin,
-    cloth: shirt,
-    mats,
-    flashMats: [skin, shirt, pants, blood],
-  };
+  const r = Math.random();
+  const build = ZOMBIE_BUILD[kind] ?? (r < 0.62 ? "lean" : r < 0.82 ? "heavy" : "slim");
+  const rig = createHumanoid({ build, look: zombieLook(kind) });
+  // the Marksman blends into the treeline until it fires
+  if (kind === "marksman") rig.uniforms.uOpacity.value = 0.45;
+  return { group: rig.group, rig, torso: rig.torso, head: rig.head, mats: [], flashMats: [] };
 }
 
 /*
@@ -4574,8 +4132,9 @@ const ZOMBIE_TYPES = {
   fat:      { chance: 0.10,  hp: 200, speed: 0.88, dmg: 33,  scale: 1.4,  label: "a fat one" },
   runner:   { chance: 0.05,  hp: 60,  speed: 6,    dmg: 33,  scale: 0.92, label: "a runner" },
   hopper:   { chance: 0.025, hp: 70,  speed: 2.2,  dmg: 33,  scale: 0.9,  label: "a hopper" },
-  finisher: { chance: 0.025, hp: 10,  speed: 1.5,  dmg: 100, scale: 0.95, label: "a finisher" },
-  bigdude:  { chance: 0.01,  hp: 500, speed: 2,    dmg: 99,  scale: 2,    label: "the Big Dude", boss: true },
+  // the Finisher is the fast one, the Big Dude the slow one
+  finisher: { chance: 0.025, hp: 10,  speed: 5.4,  dmg: 100, scale: 0.95, label: "a finisher" },
+  bigdude:  { chance: 0.01,  hp: 500, speed: 1.15, dmg: 99,  scale: 2,    label: "the Big Dude", boss: true },
   reviver:  { chance: 0.01,  hp: 100, speed: 1.75, dmg: 33,  scale: 1,    label: "a Reviver", boss: true },
   marksman: { chance: 0.01,  hp: 120, speed: 1.6,  dmg: 70,  scale: 1,    label: "the Marksman", boss: true, sniper: true },
   walker:   { chance: 0,     hp: 100, speed: 1.75, dmg: 33,  scale: 1,    label: "a walker" },
@@ -4600,6 +4159,23 @@ function rollKind() {
 }
 
 const CORPSE_TIME = 60; // how long a body lies there before it fades
+
+/*
+ * What a wave does to a zombie's health: a third again, compounding.
+ *
+ * Compounding gets enormous fast — 1.8 trillion times by wave 100, and past
+ * what a double can hold at all by wave 2490, where it becomes literally
+ * Infinity. An infinite health pool does not fail loudly, it fails strangely:
+ * the knife works out its damage as maxHp/wave, and Infinity over anything is
+ * still Infinity, so one stab would take a zombie from Infinity to -Infinity
+ * and kill it outright — the hardest zombie in the game dying to a single
+ * knife. The cap keeps every number finite so the rules go on meaning what
+ * they say, at a height no one can fight through anyway.
+ */
+const HP_PER_WAVE = 1.33;
+const HP_CEILING = 1e12;
+const waveHealth = (wave) =>
+  Math.min(HP_CEILING, HP_PER_WAVE ** Math.max(0, (wave ?? 1) - 1));
 const REVIVE_TIME = 5; // a Reviver gets back up this long after falling
 const REVIVES_MAX = 3; // and only this many times before it stays down
 /*
@@ -4688,8 +4264,9 @@ function digOutZombie(z) {
   z.lastZ = zz;
   z.blocked = false;
   z.flank = 0;
+  z.leapT = 0;
   spatter(new THREE.Vector3(x, 0.15, zz), new THREE.Vector3(0, 1, 0), 10, dirtMat);
-  sfx.dig(Math.hypot(x - player.pos.x, zz - player.pos.z));
+  sfx.dig(new THREE.Vector3(x, 0.3, zz));
 }
 
 function spawnZombie(wave) {
@@ -4704,10 +4281,9 @@ function spawnZombie(wave) {
    * is precisely when that shows. A little height, a little breadth, and a
    * stoop that varies: enough that no two silhouettes match.
    */
-  const build = 0.9 + Math.random() * 0.22;
-  const tall = 0.92 + Math.random() * 0.2;
+  const build = 0.92 + Math.random() * 0.16;
+  const tall = 0.92 + Math.random() * 0.16;
   model.group.scale.set(scale * build, scale * tall, scale * build);
-  model.group.rotation.z = (Math.random() - 0.5) * 0.09; // a list to one side
 
   const [x, z] = pickSpawnPoint();
 
@@ -4716,12 +4292,24 @@ function spawnZombie(wave) {
 
   // earth bursting open where it comes up
   spatter(new THREE.Vector3(x, 0.15, z), new THREE.Vector3(0, 1, 0), 16, dirtMat);
-  sfx.dig(Math.hypot(x - player.pos.x, z - player.pos.z));
+  sfx.dig(new THREE.Vector3(x, 0.3, z));
 
   // Both the punch and the staying power grow every wave, so a night that
   // starts survivable stops being one.
-  const hpScale = 1 + 0.15 * (wave - 1);
-  const dmgScale = 1 + 0.09 * (wave - 1);
+  /*
+   * Health is the only thing a wave changes now.
+   *
+   * It used to climb three ways at once — a bit more health, a bit more
+   * punch, a bit more speed — which is three dials to feel at once and the
+   * reason a late wave turned into something you could not outrun or survive.
+   * A zombie now walks and hits exactly as hard on wave 500 as on wave 1, and
+   * is simply much harder to put down. Difficulty still scales all three; it
+   * is the wave that no longer does.
+   *
+   * And it compounds rather than adding: a third again per wave, not a fixed
+   * step. See HP_PER_WAVE for what that costs.
+   */
+  const hpScale = waveHealth(wave);
   const D = game.diff;
   const base = { hp: type.hp, speed: type.speed, dmg: type.dmg };
 
@@ -4730,9 +4318,9 @@ function spawnZombie(wave) {
     ...model,
     hp: base.hp * hpScale * D.health,
     maxHp: base.hp * hpScale * D.health,
-    speed:
-      base.speed * (1 + 0.035 * (wave - 1)) * D.speed * (0.9 + Math.random() * 0.2),
-    damage: base.dmg * D.damage * dmgScale,
+    // the random spread stays: a crowd that moves at one speed reads as a grid
+    speed: base.speed * D.speed * (0.9 + Math.random() * 0.2),
+    damage: base.dmg * D.damage,
     radius: 0.45 * scale,
     phase: Math.random() * Math.PI * 2,
     attackCd: 0,
@@ -4757,12 +4345,29 @@ function spawnZombie(wave) {
     stuckFor: 0,
     lastX: x,
     lastZ: z,
+    /*
+     * How this one in particular goes down. Taken once at spawn rather than
+     * rolled while it falls, so a body does not change its mind halfway — and
+     * so a heap of them lands as a heap rather than a row of dominoes.
+     */
+    fallTilt: (Math.random() - 0.5) * 0.55,
+    fallTwist: (Math.random() - 0.5) * 1.4,
+    bodyRest: 0,
+    halved: false,
+    crawler: false, // legs blown off: it drags itself along
+    topHalf: null,
+    topLanded: false,
+    // the way this one in particular moves: its hunch, its arms, its limp
+    persona: rollPersona(kind),
+    attackT: -1,
+    reveal: 0,
+    posedDead: false,
   };
 
-  model.torso.userData.zombie = z0;
-  model.head.userData.zombie = z0;
-  model.head.userData.isHead = true;
-  hitboxes.push(model.torso, model.head);
+  for (const hb of model.rig.hitboxes) {
+    hb.userData.zombie = z0;
+    hitboxes.push(hb);
+  }
   zombies.push(z0);
   return z0;
 }
@@ -4864,7 +4469,7 @@ function packCurrentWeapon() {
   game.reloadTimer = 0;
 
   sfx.unlock();
-  banner(slot.up.name.toUpperCase(), 1800);
+  banner(`${slot.up.name.toUpperCase()} — UPGRADED`, 1800);
   toast("PACKED A PUNCH");
   renderLoadout();
   syncHud();
@@ -4896,6 +4501,17 @@ function addBankTeller(x, z, y = 0) {
   bankTellers.push({ x, z, y });
 }
 
+/*
+ * A run that skipped waves may take from the bank but not add to it.
+ *
+ * Skipping pays 500 points a wave, so starting on wave 10,000 hands over five
+ * million before a shot is fired. Banking that would let you pay yourself out
+ * of a wave you never fought, then do it again — the bank would stop being a
+ * record of runs you survived and become a printing press. Withdrawals stay
+ * open: what is already in there was earned, and it is yours to spend.
+ */
+const depositsOpen = () => (game.startWaveAt ?? 1) <= 1;
+
 function useBank(withdraw) {
   if (withdraw) {
     const take = Math.min(BANK_STEP, bank.points);
@@ -4910,6 +4526,11 @@ function useBank(withdraw) {
     sfx.unlock();
     toast(`WITHDREW ${take} · ${bank.points} LEFT`);
   } else {
+    if (!depositsOpen()) {
+      sfx.dryFire();
+      toast("NO DEPOSITS — YOU STARTED PAST WAVE 1");
+      return;
+    }
     const put = Math.min(BANK_STEP, game.points);
     if (put < BANK_STEP) {
       sfx.dryFire();
@@ -4957,6 +4578,12 @@ function addBarrier(x, z, y, hw, hd, h, cost, run = 0) {
 
 function buyBarrier(b) {
   if (b.bought) return;
+  // the vault is the step after the power: build the Generator first
+  if (b.vault && !quest.powered) {
+    sfx.dryFire();
+    toast("THE VAULT NEEDS POWER");
+    return;
+  }
   if (game.points < b.cost) {
     sfx.dryFire();
     toast(`NEED ${b.cost - game.points} MORE POINTS`);
@@ -4991,7 +4618,9 @@ function addWallBuy(x, z, weaponId, cost) {
 function buyWallGun(wb) {
   const w = weaponById(wb.weaponId);
   const held = game.slots.find((s) => s.id === wb.weaponId);
-  const price = held ? Math.round(wb.cost * 0.5) : wb.cost;
+  // ammo at half price — but a gun that has been through the Upgrader is
+  // topped up at the Upgrader's refill price, and to its upgraded load
+  const price = held ? (held.up ? PAP_REFILL : Math.round(wb.cost * 0.5)) : wb.cost;
 
   if (game.points < price) {
     sfx.dryFire();
@@ -5001,9 +4630,9 @@ function buyWallGun(wb) {
   game.points -= price;
 
   if (held) {
-    held.mag = w.mag;
-    held.reserve = w.reserve;
-    toast(`${w.name.toUpperCase()} — REFILLED`);
+    held.mag = held.up ? held.up.mag : w.mag;
+    held.reserve = held.up ? held.up.reserve : w.reserve;
+    toast(`${(held.up?.name ?? w.name).toUpperCase()} — REFILLED`);
   } else {
     // it takes the gun in your hand, never the knife
     const slot = game.slots[game.weapon]?.id === "knife" ? 0 : game.weapon;
@@ -5069,6 +4698,145 @@ function scatterParts(def, seed) {
 
     partPickups.push({ id: def.id, x, z, mesh, mat, taken: false });
   }
+}
+
+/* ── dropped weapons ─────────────────────────────────────────── */
+
+/*
+ * A gun you put down, lying where you left it.
+ *
+ * The slot object itself is what goes on the ground — ammo, attachments and
+ * whether it has been through the Upgrader and all. Rebuilding one from the
+ * id would quietly hand back a stock gun, so an upgraded rifle dropped to
+ * free a slot would come back ordinary, which is the kind of loss nobody
+ * reports as a bug and everybody feels.
+ */
+const dropped = [];
+
+/** How long one lies there before it goes. */
+const GUN_DROP_LIFE = 60;
+
+/*
+ * You cannot pick a gun up the instant you drop it. Pickup is walking over it,
+ * and you are standing on it the moment it lands — without this you would
+ * drop a rifle and take it straight back in the same step.
+ */
+const GUN_DROP_GRACE = 1.6;
+
+function dropWeapon() {
+  if (!game.running || game.over || !player.alive) return;
+  if (game.slots.length <= 1) {
+    sfx.dryFire();
+    toast("NOTHING ELSE TO HOLD");
+    return;
+  }
+
+  const slot = curSlot();
+  const w = weaponFor(slot);
+
+  // out in front of you, on the floor, rather than inside your own feet
+  camera.getWorldDirection(camDir);
+  const at = player.pos.clone().addScaledVector(
+    new THREE.Vector3(camDir.x, 0, camDir.z).normalize(),
+    1.1,
+  );
+
+  const mat = new THREE.MeshLambertMaterial({
+    color: 0x9aa4b2,
+    emissive: 0x1b2430,
+    emissiveIntensity: 1,
+    transparent: true,
+  });
+  const mesh = new THREE.Mesh(UNIT_BOX, mat);
+  mesh.scale.set(0.74, 0.17, 0.2);
+  mesh.position.set(at.x, 0.4, at.z);
+  mapGroup.add(mesh);
+
+  dropped.push({
+    slot,
+    name: w.name,
+    mesh,
+    mat,
+    x: at.x,
+    z: at.z,
+    life: GUN_DROP_LIFE,
+    grace: GUN_DROP_GRACE,
+    taken: false,
+  });
+
+  // the gun leaves your hands: hide its viewmodel before the slot is gone
+  const vm = viewmodels[slot.id];
+  if (vm) vm.visible = false;
+
+  game.slots.splice(game.weapon, 1);
+  game.weapon = Math.min(game.weapon, game.slots.length - 1);
+  game.reloadTimer = 0;
+  game.cooldown = 0.25;
+
+  sfx.swap?.();
+  toast(`DROPPED ${w.name.toUpperCase()}`);
+  renderLoadout();
+  syncHud();
+}
+
+/** Lift one off the ground, if there is a hand free for it. */
+function takeDropped(d, i) {
+  if (game.slots.length >= maxSlots()) {
+    // said once a second at most, or walking past a gun machine-guns the toast
+    if (game.time - (takeDropped.nagged ?? -9) > 1) {
+      takeDropped.nagged = game.time;
+      toast(`HANDS FULL — ${maxSlots()} WEAPONS`);
+    }
+    return false;
+  }
+  game.slots.push(d.slot);
+  game.weapon = game.slots.length - 1;
+  game.reloadTimer = 0;
+  removeDropped(d, i);
+  sfx.unlock();
+  toast(`PICKED UP ${d.name.toUpperCase()}`);
+  renderLoadout();
+  syncHud();
+  return true;
+}
+
+function removeDropped(d, i) {
+  d.taken = true;
+  mapGroup.remove(d.mesh);
+  d.mat.dispose();
+  dropped.splice(i, 1);
+}
+
+function updateDropped(dt) {
+  for (let i = dropped.length - 1; i >= 0; i--) {
+    const d = dropped[i];
+    d.life -= dt;
+    d.grace = Math.max(0, d.grace - dt);
+
+    if (d.life <= 0) {
+      removeDropped(d, i);
+      continue;
+    }
+
+    d.mesh.rotation.y += dt * 1.4;
+    d.mesh.position.y = 0.4 + Math.sin(game.time * 2.2 + d.x) * 0.09;
+    // the last five seconds blink, so it is clear it is about to go
+    d.mat.opacity = d.life > 5 ? 1 : 0.35 + Math.abs(Math.sin(d.life * 7)) * 0.65;
+
+    if (d.grace > 0) continue;
+
+    if (
+      player.alive &&
+      Math.abs(player.pos.y) < 2.5 &&
+      Math.hypot(d.x - player.pos.x, d.z - player.pos.z) < 1.8
+    ) {
+      if (takeDropped(d, i)) continue;
+    }
+  }
+}
+
+function clearDropped() {
+  for (let i = dropped.length - 1; i >= 0; i--) removeDropped(dropped[i], i);
 }
 
 function updateParts(dt) {
@@ -5180,11 +4948,11 @@ function addPrisonerCell(x, z, y = 0) {
   mapGroup.add(bars);
 
   /*
-   * He is a man, not one of them — the same build the deathmatch operators
-   * use, at twice the size and in prison colours. Half of why he reads as an
+   * He is a man, not one of them — the same soldier build you wear in
+   * third person, at twice the size and in prison colours. Half of why he reads as an
    * ally rather than a threat is that he does not walk like the dead.
    */
-  const him = buildBot(0xb5651d);
+  const him = buildSoldier(0xb5651d, null, { gun: false });
   him.group.scale.setScalar(2);
   him.group.position.set(x, y, z);
   scene.add(him.group);
@@ -5263,6 +5031,7 @@ function updatePrisoner(dt) {
   // and he walks through anything boarded up, for nothing
   for (const b of barriers) {
     if (b.bought) continue;
+    if (b.vault && !quest.powered) continue; // not even he can open it without power
     if (Math.hypot(b.x - g.position.x, b.z - g.position.z) > 4) continue;
     b.bought = true;
     mapGroup.remove(b.mesh);
@@ -5272,9 +5041,8 @@ function updatePrisoner(dt) {
     buildGrid();
     sfx.explosion();
     toast("HE TOOK THE BOARDS OFF");
-    if (b.vault) {
-      quest.vaultOpen = true;
-    }
+    // he takes the vault door off only once there is power to open it with
+    if (b.vault) quest.vaultOpen = true;
     break;
   }
 }
@@ -5726,347 +5494,6 @@ function updateGhosts(dt) {
   }
 }
 
-/* ── scorestreaks ────────────────────────────────────────────── */
-
-/*
- * Points, not kills: a hundred a kill, and you spend them on the three things
- * below. Earned ones queue up and G uses the next, because a streak you have
- * to go into a menu for is a streak you never call.
- */
-const STREAK_PER_KILL = 100;
-const SCORESTREAKS = [
-  { id: "uav", name: "UAV", cost: 425, blurb: "Everyone on the minimap for 30 seconds." },
-  { id: "hunter", name: "Hunter Killer", cost: 525, blurb: "A drone that finds someone and goes into them." },
-  { id: "package", name: "Supply Drop", cost: 550, blurb: "A crate. Whatever is in it is yours." },
-  { id: "counteruav", name: "Counter UAV", cost: 575, blurb: "Nobody else has a map for 30 seconds." },
-  { id: "guardian", name: "Guardian", cost: 650, blurb: "A cone of sound that slows and hurts whatever stands in it." },
-  { id: "warmachine", name: "War Machine", cost: 900, blurb: "Six grenades, in your hands, for twenty seconds." },
-  { id: "sentry", name: "Sentry Gun", cost: 975, blurb: "A turret that holds a doorway until its ammunition runs out." },
-  { id: "warthog", name: "Strafing Run", cost: 1000, blurb: "Two strafing runs across the middle of the map." },
-];
-const streakById = (id) => SCORESTREAKS.find((x) => x.id === id);
-
-/*
- * You take three of them into a match and no more.
- *
- * That is the whole shape of the decision: a UAV every few kills, or nothing
- * until something that ends a round. Being able to earn all eight would make
- * the cheap ones free and the expensive ones pointless, because you would
- * always be handed the cheap one first anyway.
- */
-const STREAK_SLOTS = 3;
-const chosenStreaks = readChosenStreaks();
-
-function readChosenStreaks() {
-  try {
-    const raw = JSON.parse(localStorage.getItem("za:streaks") ?? "null");
-    if (Array.isArray(raw) && raw.length === STREAK_SLOTS && raw.every(streakById)) return raw;
-  } catch {
-    /* fall through to the default three */
-  }
-  return ["uav", "package", "sentry"];
-}
-
-function saveChosenStreaks() {
-  try {
-    localStorage.setItem("za:streaks", JSON.stringify(chosenStreaks));
-  } catch {
-    /* private browsing */
-  }
-}
-
-/** Tap one to take it or drop it, three at a time. */
-function toggleStreak(id) {
-  const at = chosenStreaks.indexOf(id);
-  if (at !== -1) {
-    chosenStreaks.splice(at, 1);
-  } else if (chosenStreaks.length < STREAK_SLOTS) {
-    chosenStreaks.push(id);
-  } else {
-    // full: the new one takes the place of the one you have had longest
-    chosenStreaks.shift();
-    chosenStreaks.push(id);
-  }
-  chosenStreaks.sort((a, b) => streakById(a).cost - streakById(b).cost);
-  saveChosenStreaks();
-  renderStreakPicker();
-}
-
-function renderStreakPicker() {
-  const el = $("streak-pick");
-  if (!el) return;
-  el.innerHTML = `
-    <h2>SCORESTREAKS</h2>
-    <p class="sub">Three of them. A hundred points a kill.</p>
-    <div class="streak-grid">
-      ${SCORESTREAKS.map((st) => {
-        const on = chosenStreaks.includes(st.id);
-        return `<button class="streak-card ${on ? "on" : ""}" data-streak="${st.id}">
-          <b>${st.name}</b>
-          <span class="cost">${st.cost}</span>
-          <span class="blurb">${st.blurb}</span>
-        </button>`;
-      }).join("")}
-    </div>
-    <div class="streak-foot">
-      <span>${chosenStreaks.length} of ${STREAK_SLOTS} chosen</span>
-      <button class="ghost" id="streak-close">DONE</button>
-    </div>`;
-}
-
-$("streak-pick").addEventListener("click", (e) => {
-  if (e.target.closest("#streak-close")) {
-    $("streak-pick").classList.add("hidden");
-    return;
-  }
-  const card = e.target.closest("[data-streak]");
-  if (card) toggleStreak(card.dataset.streak);
-});
-
-const streaks = { points: 0, earned: [], used: [], uavUntil: 0, jamUntil: 0, hunters: [], guardians: [], runsLeft: 0, runAt: 0 };
-const uavUp = () => game.time < streaks.uavUntil;
-const sentries = [];
-
-function awardStreakPoints(n) {
-  if (!game.dm) return;
-  streaks.points += n;
-  for (const st of SCORESTREAKS) {
-    if (!chosenStreaks.includes(st.id)) continue; // you did not bring this one
-    if (streaks.used.includes(st.id)) continue; // spent, and staying spent until you die
-    if (streaks.points >= st.cost && !streaks.earned.includes(st.id)) {
-      streaks.earned.push(st.id);
-      toast(`${st.name.toUpperCase()} READY — G`);
-      sfx.unlock();
-    }
-  }
-  renderStreakHud();
-}
-
-function renderStreakHud() {
-  const el = $("streaks");
-  if (!el) return;
-  const show = game.dm && game.running && !game.over;
-  el.classList.toggle("hidden", !show);
-  if (!show) return;
-  const next = chosenStreaks.map(streakById).find((st) => !streaks.earned.includes(st.id));
-  el.innerHTML =
-    streaks.earned.map((id) => `<b>${streakById(id).name}</b>`).join("") +
-    (next
-      ? `<span>${next.name} in ${Math.max(0, next.cost - streaks.points)}</span>`
-      : "");
-}
-
-/** Call the next one you have earned. */
-function useStreak() {
-  if (!game.dm || !streaks.earned.length) return;
-  const id = streaks.earned.shift();
-  const st = streakById(id);
-  streaks.used.push(id); // one each per life, as a streak should be
-
-  if (id === "uav") {
-    streaks.uavUntil = game.time + 30;
-    banner("UAV UP", 1800);
-  } else if (id === "counteruav") {
-    /*
-     * The other side loses its map. The bots do not read a minimap, so what
-     * this actually does is take their sense of where you are away — which is
-     * the same thing from where they are standing.
-     */
-    streaks.jamUntil = game.time + 30;
-    for (const b of bots) b.blind = Math.max(b.blind ?? 0, 30);
-    banner("COUNTER UAV", 1800);
-  } else if (id === "hunter") {
-    launchHunter();
-    banner("HUNTER KILLER", 1600);
-  } else if (id === "guardian") {
-    placeGuardian();
-    banner("GUARDIAN DOWN", 1600);
-  } else if (id === "warmachine") {
-    const w = weaponById("m1216");
-    const slot = game.weapon;
-    game.slots[slot] = { id: "m1216", mag: 6, reserve: 0, fitted: { ...w, damage: w.damage * 3, name: "War Machine" } };
-    for (const vm of Object.values(viewmodels)) vm.visible = false;
-    viewmodels.m1216.visible = true;
-    renderLoadout();
-    syncHud();
-    banner("WAR MACHINE", 1600);
-  } else if (id === "warthog") {
-    streaks.runsLeft = 2;
-    streaks.runAt = game.time + 1.5;
-    banner("STRAFING RUN INBOUND", 2000);
-  } else if (id === "package") {
-    // whatever is in it is one of the others, free
-    const gift = pick(chosenStreaks.filter((x) => x !== "package")) ?? "uav";
-    streaks.earned.push(gift);
-    banner("SUPPLY DROP", 1800);
-    toast(`IT IS A ${streakById(gift).name.toUpperCase()} — G AGAIN`);
-  } else if (id === "sentry") {
-    placeSentry();
-    banner("SENTRY OUT", 1800);
-  }
-  sfx.unlock();
-  renderStreakHud();
-}
-
-/*
- * A turret dropped where you stand. It swings to whatever is nearest, fires
- * until its ammunition is gone, and can be shot down — which is why it goes
- * in the same hitbox list everything else you can shoot is in.
- */
-/*
- * A drone that picks whoever is nearest and flies into them. It is the
- * cheapest thing on the list that actually kills somebody, which is why it
- * costs barely more than a UAV.
- */
-function launchHunter() {
-  const target = bots.filter((b) => b.alive).sort(
-    (a, b) => a.group.position.distanceTo(player.pos) - b.group.position.distanceTo(player.pos),
-  )[0];
-  if (!target) return;
-
-  const mesh = new THREE.Mesh(UNIT_BOX, new THREE.MeshBasicMaterial({ color: 0xff8a3a }));
-  mesh.scale.set(0.5, 0.25, 0.5);
-  mesh.position.copy(player.pos).add(new THREE.Vector3(0, 3, 0));
-  scene.add(mesh);
-  streaks.hunters.push({ mesh, target, life: 12 });
-}
-
-function updateHunters(dt) {
-  for (let i = streaks.hunters.length - 1; i >= 0; i--) {
-    const h = streaks.hunters[i];
-    h.life -= dt;
-    const to = h.target.group.position.clone().setY(h.target.y + 1.2);
-    const d = h.mesh.position.distanceTo(to);
-    h.mesh.position.lerp(to, Math.min(1, (dt * 14) / Math.max(1, d)));
-    h.mesh.rotation.y += dt * 12;
-
-    if (d < 1.4 || h.life <= 0 || !h.target.alive) {
-      if (d < 3) explode(h.mesh.position.clone(), 6, 200);
-      scene.remove(h.mesh);
-      h.mesh.material.dispose();
-      streaks.hunters.splice(i, 1);
-    }
-  }
-}
-
-/*
- * A tripod that fires a cone of sound. Nothing in it dies quickly; everything
- * in it slows to a crawl and takes damage the whole time, which is what makes
- * it a door you cannot walk through rather than a gun.
- */
-function placeGuardian() {
-  const mat = new THREE.MeshLambertMaterial({ color: 0x2a6ba0, emissive: 0x123a5a, emissiveIntensity: 0.8 });
-  const g = new THREE.Mesh(UNIT_BOX, mat);
-  g.scale.set(1.2, 1.4, 0.8);
-  g.position.copy(player.pos).setY(player.pos.y + 0.7);
-  camera.getWorldDirection(camDir);
-  g.rotation.y = Math.atan2(camDir.x, camDir.z);
-  scene.add(g);
-  streaks.guardians.push({
-    mesh: g,
-    dir: new THREE.Vector3(camDir.x, 0, camDir.z).normalize(),
-    life: 40,
-  });
-}
-
-function updateGuardians(dt) {
-  for (let i = streaks.guardians.length - 1; i >= 0; i--) {
-    const gd = streaks.guardians[i];
-    gd.life -= dt;
-    for (const b of bots) {
-      if (!b.alive) continue;
-      const to = b.group.position.clone().sub(gd.mesh.position);
-      to.y = 0;
-      const dist = to.length();
-      if (dist > 16) continue;
-      if (to.normalize().dot(gd.dir) < 0.72) continue; // outside the cone
-      b.slow = Math.max(b.slow ?? 0, 0.6);
-      damageBot(b, 24 * dt, false, camDir, b.group.position);
-    }
-    if (gd.life <= 0) {
-      scene.remove(gd.mesh);
-      streaks.guardians.splice(i, 1);
-    }
-  }
-}
-
-/* Two passes across the middle of the map, killing whatever is under them. */
-function updateWarthog(dt) {
-  void dt;
-  if (!streaks.runsLeft || game.time < streaks.runAt) return;
-  streaks.runsLeft--;
-  streaks.runAt = game.time + 4;
-
-  const a = Math.random() * Math.PI * 2;
-  const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-  sfx.explosion();
-  for (let i = -1; i <= 1; i += 0.1) {
-    const at = dir.clone().multiplyScalar(i * HALF * 0.9);
-    at.y = 0;
-    explode(at, 7, 160);
-  }
-  banner(streaks.runsLeft ? "SECOND PASS" : "CLEAR", 1400);
-}
-
-function placeSentry() {
-  const g = new THREE.Group();
-  const metal = new THREE.MeshLambertMaterial({ color: 0x2f3438 });
-  const legs = new THREE.Mesh(UNIT_CYL, metal);
-  legs.scale.set(0.5, 1.1, 0.5);
-  legs.position.y = 0.55;
-  g.add(legs);
-  const head = new THREE.Mesh(UNIT_BOX, metal);
-  head.scale.set(0.8, 0.5, 1.1);
-  head.position.y = 1.3;
-  g.add(head);
-
-  const at = player.pos.clone();
-  g.position.set(at.x, at.y, at.z);
-  scene.add(g);
-
-  const sentry = { group: g, head, ammo: 60, cd: 0, y: at.y, hp: 120 };
-  head.userData.sentry = sentry;
-  hitboxes.push(head);
-  sentries.push(sentry);
-}
-
-function updateSentries(dt) {
-  for (let i = sentries.length - 1; i >= 0; i--) {
-    const s = sentries[i];
-    let best = null;
-    let bestD = 20; // a doorway, not a street
-    for (const b of bots) {
-      if (!b.alive) continue;
-      const d = b.group.position.distanceTo(s.group.position);
-      if (d < bestD) { bestD = d; best = b; }
-    }
-
-    if (best) {
-      const dx = best.group.position.x - s.group.position.x;
-      const dz = best.group.position.z - s.group.position.z;
-      s.head.rotation.y = Math.atan2(dx, dz);
-      s.cd -= dt;
-      if (s.cd <= 0 && s.ammo > 0) {
-        s.cd = 0.14;
-        s.ammo--;
-        sfx.shot({ tone: 420, volume: 0.4 });
-        tracer(
-          new THREE.Vector3(s.group.position.x, s.y + 1.3, s.group.position.z),
-          best.group.position.clone().setY(best.y + 1.2),
-        );
-        damageBot(best, 16, false, camDir, best.group.position);
-      }
-    }
-
-    if (s.ammo <= 0 || s.hp <= 0) {
-      scene.remove(s.group);
-      const h = hitboxes.indexOf(s.head);
-      if (h !== -1) hitboxes.splice(h, 1);
-      sentries.splice(i, 1);
-    }
-  }
-}
-
 const spotScratch = new THREE.Vector3();
 
 /** Is there room to stand something of this size here? */
@@ -6132,15 +5559,34 @@ function clearSpot(angle, from = HALF * 0.5, min = 6) {
   return [Math.cos(angle) * from, Math.sin(angle) * from];
 }
 
+/*
+ * A perk machine: a painted steel cabinet in the perk's colour, a lit glass
+ * front and a sign on top — the glow is in the panels, brighter than white so
+ * the bloom picks it up, rather than the whole box being one flat emissive
+ * slab that read as a hole in the picture.
+ */
 function addPerkMachine(perk, x, z, y = 0) {
-  const body = new THREE.Mesh(
-    UNIT_BOX,
-    new THREE.MeshLambertMaterial({ color: perk.colour, emissive: perk.colour, emissiveIntensity: 0.85 }),
-  );
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(UNIT_BOX, materialFor(perk.colour, "box", { kind: "metal" }));
   body.scale.set(1.3, 2.1, 1);
-  body.position.set(x, y + 1.05, z);
-  body.castShadow = true;
-  mapGroup.add(body);
+  body.position.y = 1.05;
+  body.castShadow = body.receiveShadow = true;
+  const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(perk.colour).multiplyScalar(2.6) });
+  for (const s of [1, -1]) {
+    const panel = new THREE.Mesh(UNIT_BOX, glow);
+    panel.scale.set(0.86, 1.05, 0.04);
+    panel.position.set(0, 1.25, 0.5 * s);
+    g.add(panel);
+  }
+  const sign = new THREE.Mesh(UNIT_BOX, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xfff2d8).multiplyScalar(1.8) }));
+  sign.scale.set(1.16, 0.26, 1.06);
+  sign.position.y = 1.96;
+  const base = new THREE.Mesh(UNIT_BOX, materialFor(0x24262b, "box", { kind: "metal" }));
+  base.scale.set(1.42, 0.14, 1.12);
+  base.position.y = 0.07;
+  g.add(body, sign, base);
+  g.position.set(x, y, z);
+  mapGroup.add(g);
 
   obstacles.push({ x, z, hw: 0.7, hd: 0.55, bottom: y, top: y + 2.1, cos: 1, sin: 0 });
   perkMachines.push({ perk, x, z, y });
@@ -6164,13 +5610,13 @@ function placePerkMachines() {
   workbenches.length = 0;
   turbineSockets.length = 0;
   partPickups.length = 0;
+  clearDropped();
   built.clear();
   for (const k of Object.keys(carried)) delete carried[k];
   Object.assign(quest, { powered: false, vaultOpen: false, won: false });
   prisoner.alive = false;
   prisoner.cell = null;
   prisoner.group = null;
-  if (game.dm) return; // a free-for-all has no points and no perks
 
   const perk = (id) => PERKS_FOR_SALE.find((p) => p.id === id);
   const marks = mapDef.marks ?? [];
@@ -6273,7 +5719,7 @@ function booth(x, z, y, cost, R, facing, h = 2.8) {
 }
 /** Take a body out of the shootable set without removing it from the world. */
 function unregisterZombie(z) {
-  for (const part of [z.torso, z.head]) {
+  for (const part of z.rig?.hitboxes ?? [z.torso, z.head]) {
     const i = hitboxes.indexOf(part);
     if (i !== -1) hitboxes.splice(i, 1);
   }
@@ -6281,13 +5727,13 @@ function unregisterZombie(z) {
 
 function removeZombie(z, index) {
   scene.remove(z.group);
-  // the box geometry is shared by every piece of every zombie — only the
-  // per-zombie materials belong to this one
-  for (const m of z.mats) m.dispose();
-  for (const part of [z.torso, z.head]) {
-    const i = hitboxes.indexOf(part);
-    if (i !== -1) hitboxes.splice(i, 1);
-  }
+  // a half cut off this one is parented to the scene, not to the group, so
+  // removing the group would leave it lying there for the rest of the game
+  if (z.topHalf) scene.remove(z.topHalf);
+  // the body's geometry is shared by every zombie of its build — only the
+  // material and the skeleton belong to this one
+  unregisterZombie(z);
+  z.rig?.dispose();
   zombies.splice(index, 1);
 }
 
@@ -6300,35 +5746,9 @@ const player = {
   hp: 100,
   maxHp: 100,
   alive: true,
-  respawn: 0,
-  blind: 0,
-  slow: 0,
   lastHit: -99,
   bob: 0,
 };
-
-// what you are carrying: two of each, refilled on a wave or a respawn
-const EQUIP_LETHAL = {
-  frag: { kind: "fuse", fuse: 2.4, radius: 8, damage: 160, colour: 0x39421f, size: 0.17 },
-  semtex: { kind: "stick", fuse: 1.6, radius: 7, damage: 175, colour: 0x6a7a2a, size: 0.17 },
-  c4: { kind: "remote", radius: 9, damage: 220, colour: 0xb5b1a0, size: 0.2 },
-  trip: { kind: "proximity", arm: 1.2, trigger: 3.4, radius: 7, damage: 185, colour: 0x8a2f2f, size: 0.22 },
-  tomahawk: { kind: "impact", radius: 3, damage: 400, colour: 0x8a8f96, size: 0.18 },
-};
-
-const EQUIP_TACTICAL = {
-  flash: { fuse: 1.6, radius: 16, effect: "blind", time: 4.5, colour: 0xd8d2b4 },
-  concussion: { fuse: 1.4, radius: 12, effect: "slow", time: 3.5, colour: 0x2f5f8a },
-  smoke: { fuse: 1.2, radius: 9, effect: "smoke", time: 9, colour: 0x9aa0a6 },
-  decoy: { fuse: 0.6, radius: 30, effect: "decoy", time: 6, colour: 0xc9a227 },
-  shock: { fuse: 1.4, radius: 10, effect: "stun", time: 3, colour: 0x4ad2ff },
-};
-
-const kit = { lethal: 2, tactical: 2 };
-
-// the five custom classes, needed by the HUD before the menu code runs
-let mpClasses = loadClasses();
-let mpIndex = 0;
 
 const game = {
   running: false,
@@ -6342,9 +5762,13 @@ const game = {
   weapon: 0,
   slots: startingSlots(),
   points: 0,
-  dm: false,
   revivesUsed: 0,
-  score: 0,
+  // chosen in the lobby; survives resetGame the way mapId and diff do
+  startWaveAt: 1,
+  prep: 0,
+  stab: 0,
+  stabKind: "slash",
+  knifeBlood: 0,
   burstLeft: 0,
   burstTimer: 0,
   cooldown: 0,
@@ -6377,7 +5801,36 @@ const LOOK_SENS = 0.0032;
 let eyeHeight = EYE; // eased so dropping down is not a jump cut
 
 // ── hud ──────────────────────────────────────────────────────────
+/*
+ * Which viewmodel is drawn, decided for ALL of them in one place.
+ *
+ * Nine different places used to set a viewmodel's visibility — switching, the
+ * box, a wall buy, dropping, picking up, starting a run — and
+ * every one had to remember to hide the outgoing gun. Two did not. `resetGame`
+ * showed the pistol by name, which stopped being the gun you start with the
+ * moment starter weapons let you choose one; and taking a gun off the floor
+ * never hid what you were already holding. Both left two guns drawn over each
+ * other, which shows up most during a reload, when one dips and uncovers the
+ * other.
+ *
+ * Called per frame AND from renderLoadout, which every one of those nine
+ * already calls — so the picture is correct even before the first frame of a
+ * run, which is where `resetGame` used to need its own line.
+ */
+function syncViewmodels() {
+  const heldVm = viewmodels[curSlot()?.id];
+  const knifeVm = viewmodels.knife;
+  const stabbing = (game.stab ?? 0) > 0;
+  const first = view.mode === 0;
+  const showKnife = first && (stabbing || heldVm === knifeVm);
+  const showHeld = first && !(stabbing && heldVm !== knifeVm);
+  for (const vm of Object.values(viewmodels)) {
+    vm.visible = vm === knifeVm ? showKnife : vm === heldVm && showHeld;
+  }
+}
+
 function renderLoadout() {
+  syncViewmodels();
   ui.loadout.innerHTML = "";
   game.slots.forEach((s, i) => {
     const el = document.createElement("div");
@@ -6385,6 +5838,23 @@ function renderLoadout() {
     el.textContent = `${i + 1} ${weaponFor(s).name}`;
     ui.loadout.appendChild(el);
   });
+
+  /*
+   * The tablet's weapon row is built from the same list, so a slot bought,
+   * dropped or picked up changes both at once. It used to be three buttons
+   * written into the page by hand, which stopped being the whole loadout the
+   * moment you could carry more than three.
+   */
+  const row = $("tswitch");
+  if (!row) return;
+  row.innerHTML = game.slots
+    .map(
+      (slot, i) =>
+        `<button class="tslot ${i === game.weapon ? "on" : ""}" data-touch="slot:${i}"><b>${
+          i === 9 ? 0 : i + 1
+        }</b><small>${weaponFor(slot).name}</small></button>`,
+    )
+    .join("");
 }
 
 function syncHud() {
@@ -6393,20 +5863,44 @@ function syncHud() {
   ui.healthBar.classList.toggle("low", player.hp <= player.maxHp * 0.35);
   ui.healthText.textContent = Math.max(0, Math.round(player.hp));
   ui.weaponName.textContent = w.name;
-  ui.mag.textContent = w.melee ? "∞" : curSlot().mag;
-  ui.mag.classList.toggle("empty", !w.melee && curSlot().mag === 0);
-  ui.reserve.textContent = w.melee ? "" : `/ ${curSlot().reserve}`;
+  if (w.wind) {
+    // a battery instead of a magazine
+    const flat = game.overheat > 0;
+    ui.mag.textContent = `${Math.round((1 - (game.heat ?? 0)) * 100)}%`;
+    ui.mag.classList.toggle("empty", flat);
+    ui.reserve.textContent = flat ? " recharging" : " charge";
+  } else if (w.infinite) {
+    // the Infinity guns never run dry, so the count is the sign for it
+    ui.mag.textContent = "∞";
+    ui.mag.classList.remove("empty");
+    ui.reserve.textContent = "";
+  } else {
+    ui.mag.textContent = w.melee ? "∞" : curSlot().mag;
+    ui.mag.classList.toggle("empty", !w.melee && curSlot().mag === 0);
+    ui.reserve.textContent = w.melee ? "" : `/ ${curSlot().reserve}`;
+  }
   ui.points.textContent = game.points;
-  // no equipment in zombies, so nothing to show or press
-  ui.equip.style.display = game.dm ? "" : "none";
-  $("t-lethal")?.classList.toggle("hidden", !game.dm);
-  $("t-tactical")?.classList.toggle("hidden", !game.dm);
-
-  const carry = equipChoice();
-  ui.equip.textContent =
-    `Z ${carry.lethal ? kit.lethal : "—"}  ·  X ${carry.tactical ? kit.tactical : "—"}`;
   ui.reloading.classList.toggle("hidden", game.reloadTimer <= 0);
-  ui.wave.textContent = game.wave;
+  // on a tablet the ammo is on the trigger, where the thumb already is
+  if (touchMode) {
+    const fireBtn = $("t-fire");
+    $("t-ammo").textContent = game.reloadTimer > 0 ? "RELOADING" : `${ui.mag.textContent} ${ui.reserve.textContent}`.trim();
+    fireBtn.classList.toggle("reloading", game.reloadTimer > 0);
+    fireBtn.classList.toggle("empty", ui.mag.classList.contains("empty"));
+  }
+  /*
+   * During the run-up the wave number is replaced by the clock, because that
+   * is the only number that matters yet — the wave has not started and the
+   * count of zombies left is the whole wave, which reads like a crowd already
+   * on its way.
+   */
+  if (touchMode) $("t-start")?.classList.toggle("hidden", !(game.prep > 0));
+  if (game.prep > 0) {
+    const secs = Math.ceil(game.prep);
+    ui.wave.textContent = `${game.wave} · GET READY ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} (B TO START)`;
+  } else {
+    ui.wave.textContent = game.wave;
+  }
   ui.kills.textContent = game.kills;
   ui.remaining.textContent = zombies.filter(stillFighting).length + game.toSpawn;
 }
@@ -6435,12 +5929,54 @@ const shotDir = new THREE.Vector3();
 const camDir = new THREE.Vector3();
 const muzzlePoint = new THREE.Vector3();
 
+/*
+ * The two helpers that do part of the work for you.
+ *
+ * Auto Aim (a fire mode) keeps the sights up for this long after the last pull
+ * of the trigger. Auto Shoot (a switch that goes with either mode) looks down the barrel a dozen times a second rather than
+ * every frame: it is the same raycast a shot makes, against every hitbox and
+ * every wall, and it does not need to be any quicker than a reaction.
+ */
+const AUTO_AIM_HOLD = 0.45;
+let autoAimLeft = 0;
+const autoRay = new THREE.Raycaster();
+const autoDir = new THREE.Vector3();
+const autoSight = { cd: 0, seen: false };
+
+/** Is a zombie under the crosshair, in reach of this weapon and not behind anything? */
+function sightOnZombie(dt) {
+  autoSight.cd -= dt;
+  if (autoSight.cd > 0) return autoSight.seen;
+  autoSight.cd = 0.08;
+  autoSight.seen = false;
+  const w = curWeapon();
+  const slot = curSlot();
+  // an empty gun with nothing to load would only click at it, over and over
+  if (!w.melee && !w.wind && slot.mag <= 0 && slot.reserve <= 0) return false;
+  const reach = w.melee ? w.range ?? 2.6 : w.wind ? w.wind.range : 150;
+  camera.getWorldDirection(autoDir);
+  autoRay.set(camera.position, autoDir);
+  autoRay.far = reach;
+  const hit = autoRay.intersectObjects(hitboxes, false)[0];
+  const z = hit?.object.userData.zombie;
+  // a downed Reviver still counts: it has to be finished
+  if (!z || (z.dying > 0 && !(z.kind === "reviver" && !z.finished))) return false;
+  autoRay.far = hit.distance;
+  autoSight.seen = autoRay.intersectObjects(blockers, false).length === 0;
+  return autoSight.seen;
+}
+
 function fire() {
   const w = curWeapon();
   if (game.reloadTimer > 0 || game.cooldown > 0) return;
   if (w.melee) return swing(w);
+  if (w.wind && game.overheat > 0) {
+    sfx.dryFire();
+    game.cooldown = 0.25;
+    return;
+  }
 
-  if (curSlot().mag <= 0) {
+  if (!w.wind && curSlot().mag <= 0) {
     sfx.dryFire();
     game.cooldown = 0.22;
     startReload();
@@ -6457,8 +5993,216 @@ function fire() {
   }
 }
 
+/*
+ * What the Wind Cannon's jet looks like.
+ *
+ * Air is invisible, so what you see is air being shoved: rings of rippling,
+ * pale haze that roll out of the muzzle with every pulse, widen along the
+ * jet's cone and are gone at the end of its reach — the same cone and range
+ * that windBlast damages, so you can see exactly what it will hit. One
+ * instanced draw for all of them, additive, writing no depth.
+ */
+const WIND_WAVE_MAX = 32;
+const WIND_WAVE_SPEED = 19; // metres a second; reaches the end of the jet in about half a second
+const windWaveGeo = new THREE.PlaneGeometry(1, 1);
+const windWaveLife = new THREE.InstancedBufferAttribute(new Float32Array(WIND_WAVE_MAX * 2), 2);
+windWaveLife.setUsage(THREE.DynamicDrawUsage);
+windWaveGeo.setAttribute("aWave", windWaveLife);
+const windWaveMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: { value: 0 } },
+  vertexShader: /* glsl */ `
+    attribute vec2 aWave;
+    varying vec2 vUv;
+    varying vec2 vWave;
+    void main() {
+      vUv = uv;
+      vWave = aWave;
+      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform float uTime;
+    varying vec2 vUv;
+    varying vec2 vWave;
+    void main() {
+      vec2 p = vUv * 2.0 - 1.0;
+      float r = length(p);
+      float ang = atan(p.y, p.x);
+      // the edge of a pressure wave is never a clean circle
+      float wob = sin(ang * 6.0 + vWave.y * 20.0 + uTime * 9.0) * 0.045
+                + sin(ang * 11.0 - vWave.y * 13.0 - uTime * 5.0) * 0.025;
+      float ring = smoothstep(0.12, 0.0, abs(r - 0.76 - wob));
+      float swirl = 0.5 + 0.5 * sin(ang * 3.0 + r * 9.0 - uTime * 14.0 + vWave.y * 7.0);
+      float haze = smoothstep(0.95, 0.15, r) * (0.1 + 0.12 * swirl);
+      float life = vWave.x; // 0 as it leaves the muzzle, 1 at the end of its reach
+      float a = (ring * (0.55 + 0.45 * swirl) + haze) * (1.0 - life) * (1.0 - life) * smoothstep(0.0, 0.06, life);
+      gl_FragColor = vec4(vec3(0.72, 0.9, 1.0) * a * 0.6, a * 0.5);
+    }
+  `,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  side: THREE.DoubleSide,
+  fog: false,
+});
+const windWaveMesh = new THREE.InstancedMesh(windWaveGeo, windWaveMat, WIND_WAVE_MAX);
+windWaveMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+windWaveMesh.frustumCulled = false;
+windWaveMesh.renderOrder = 5;
+windWaveMesh.count = 0;
+windWaveMesh.raycast = () => {};
+scene.add(windWaveMesh);
+
+const windWaves = Array.from({ length: WIND_WAVE_MAX }, () => ({
+  on: false,
+  age: 0,
+  life: 0.5,
+  seed: 0,
+  pos: new THREE.Vector3(),
+  dir: new THREE.Vector3(),
+  spin: 0,
+  cone: 0.38,
+}));
+let windWaveNext = 0;
+const _wwQ = new THREE.Quaternion();
+const _wwS = new THREE.Vector3();
+const _wwM = new THREE.Matrix4();
+const _wwZ = new THREE.Vector3(0, 0, 1);
+const _wwSpin = new THREE.Quaternion();
+
+/* Send one wave out of the muzzle, along `dir`, for a jet of this reach and cone. */
+function spawnWindWave(from, dir, range, cone) {
+  const w = windWaves[windWaveNext];
+  windWaveNext = (windWaveNext + 1) % WIND_WAVE_MAX;
+  w.on = true;
+  w.age = 0;
+  w.life = range / WIND_WAVE_SPEED;
+  w.seed = Math.random();
+  w.spin = Math.random() * Math.PI * 2;
+  w.cone = cone;
+  w.pos.copy(from);
+  // a little scatter, so a held trigger is a churning stream rather than a tube
+  w.dir.set(dir.x + (Math.random() - 0.5) * 0.06, dir.y + (Math.random() - 0.5) * 0.06, dir.z + (Math.random() - 0.5) * 0.06).normalize();
+}
+
+function updateWindWaves(dt) {
+  windWaveMat.uniforms.uTime.value += dt;
+  let n = 0;
+  for (const w of windWaves) {
+    if (!w.on) continue;
+    w.age += dt;
+    const k = w.age / w.life;
+    if (k >= 1) {
+      w.on = false;
+      continue;
+    }
+    w.pos.addScaledVector(w.dir, WIND_WAVE_SPEED * dt);
+    // the ring's radius is the cone's at the distance it has travelled
+    const travelled = w.age * WIND_WAVE_SPEED;
+    const radius = 0.1 + travelled * Math.tan(w.cone);
+    const s = radius / 0.38;
+    _wwQ.setFromUnitVectors(_wwZ, w.dir);
+    _wwSpin.setFromAxisAngle(_wwZ, w.spin + w.age * 2.5);
+    _wwQ.multiply(_wwSpin);
+    _wwM.compose(w.pos, _wwQ, _wwS.set(s, s, s));
+    windWaveMesh.setMatrixAt(n, _wwM);
+    windWaveLife.setXY(n, k, w.seed);
+    n++;
+  }
+  windWaveMesh.count = n;
+  if (n) {
+    windWaveMesh.instanceMatrix.needsUpdate = true;
+    windWaveLife.needsUpdate = true;
+  }
+}
+
+/* Where the jet comes out: the gun's own muzzle in first person, a hand's length in front otherwise. */
+const windFrom = new THREE.Vector3();
+function windMuzzle() {
+  const vm = vmodels.jetgun;
+  if (vm?.muzzle && view.mode === 0) return vm.muzzle.getWorldPosition(windFrom);
+  const e = camera.matrixWorld.elements;
+  return windFrom
+    .copy(camera.position)
+    .addScaledVector(camDir, 0.9)
+    .add(new THREE.Vector3(e[0], e[1], e[2]).multiplyScalar(0.18))
+    .add(new THREE.Vector3(e[4], e[5], e[6]).multiplyScalar(-0.1));
+}
+
+const windTo = new THREE.Vector3();
+/*
+ * The Wind Cannon works the way the Paralyzer does.
+ *
+ * Hold the trigger and it throws a continuous cone of energy. Whatever is in
+ * it seizes: it can barely move, it cannot strike, it twitches in the beam —
+ * and the longer it is held there the faster it goes, until it crumbles to
+ * ash where it stands and leaves no body. It does not push anything.
+ *
+ * There is no ammunition, only a battery that drains while it fires and
+ * recharges once you let go. Run it flat and it will not fire again until it
+ * is full. Aimed at the ground, the beam holds you up: point it straight down
+ * to climb, at an angle to hover or come down slowly.
+ */
+function windBlast(w) {
+  const wd = w.wind;
+  game.heat = Math.min(1, (game.heat ?? 0) + wd.heatPerShot);
+  game.windAt = game.time;
+  if (game.heat >= 1) {
+    game.overheat = 1; // flat: it recharges all the way before it fires again
+    banner("BATTERY FLAT", 1400);
+  }
+  camera.getWorldDirection(camDir);
+  // the beam you can see: a wave out of the muzzle with every pulse
+  spawnWindWave(windMuzzle(), camDir, wd.range, wd.cone);
+
+  // pointed at the ground, it holds you up
+  if (camDir.y < -0.5 && player.alive) {
+    const k = Math.min(1, (-camDir.y - 0.5) / 0.45);
+    const under = groundHeightAt(player.pos, PLAYER_R, player.pos.y);
+    const lift = player.pos.y - under < WIND_LIFT_CEILING ? 0.4 + 2.6 * k : 0;
+    if (player.vy < lift) player.vy = lift;
+    player.grounded = false;
+  }
+
+  const from = camera.getWorldPosition(new THREE.Vector3());
+  const cosCone = Math.cos(wd.cone);
+  let hitAny = false;
+  for (const t of zombies) {
+    if (t.dying > 0 && !(t.kind === "reviver" && !t.finished)) continue;
+    windTo.copy(t.group.position);
+    windTo.y += 1.1;
+    windTo.sub(from);
+    const d = windTo.length();
+    if (d > wd.range || d < 0.01) continue;
+    windTo.divideScalar(d);
+    if (windTo.dot(camDir) < cosCone) continue;
+    hitAny = true;
+    // held in the beam, it seizes, and the longer it is held the harder it goes
+    t.para = 0.3;
+    t.paraT = (t.paraT ?? 0) + w.rpm;
+    const k = Math.sqrt(1 - d / wd.range) * (0.35 + Math.min(1.65, t.paraT * 1.1));
+    addPoints(PTS_HIT);
+    const dmg = w.damage * k * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1);
+    if (t.hp - dmg <= 0 || bonusActive("instakill")) {
+      // it goes to ash — and ash does not get back up, Reviver or not
+      t.dust = true;
+      if (t.kind === "reviver") t.finished = true;
+    }
+    damageZombie(t, w.damage * k, false, camDir, t.group.position.clone().setY(t.group.position.y + 1.1));
+    t.flash = Math.min(t.flash, 0.15); // the beam's light, not the red of a bullet
+  }
+  if (hitAny) {
+    ui.crosshair.classList.add("hit");
+    setTimeout(() => ui.crosshair.classList.remove("hit"), 110);
+  }
+}
+
+/* How high the Wind Cannon will hold you above whatever is under you. */
+const WIND_LIFT_CEILING = 12;
+
 function shootOnce(w) {
-  if (!powerActive("ammo")) curSlot().mag--;
+  // the Sprayer's magazine never moves, the same way the ammo power works
+  if (!powerActive("ammo") && !w.infinite) curSlot().mag--;
   if (curSlot().mag < 0) {
     curSlot().mag = 0;
     return;
@@ -6467,20 +6211,26 @@ function shootOnce(w) {
   game.recoil = powerActive("steady") ? 0 : w.recoil * (aiming() ? 0.55 : 1);
   sfx.shot(w);
 
-  if (w.projectile) {
-    camera.getWorldDirection(camDir);
-    launchProjectile(w);
-    muzzleLight.intensity = 7;
+  if (w.wind) {
+    windBlast(w);
     syncHud();
     return;
   }
 
-  muzzleLight.intensity = 7;
+  if (w.projectile) {
+    camera.getWorldDirection(camDir);
+    launchProjectile(w);
+    muzzleFlash(w);
+    syncHud();
+    return;
+  }
+
   ui.crosshair.classList.add("bloom");
   setTimeout(() => ui.crosshair.classList.remove("bloom"), 70);
 
   camera.getWorldDirection(camDir);
   muzzlePoint.copy(camera.position).addScaledVector(camDir, 0.6);
+  muzzleFlash(w);
 
   const spreadNow = powerActive("steady")
     ? 0
@@ -6508,23 +6258,26 @@ function shootOnce(w) {
 
     if (zDist < wDist) {
       const hit = zHits[0];
-      const bot = hit.object.userData.bot;
       const z = hit.object.userData.zombie;
       const head = hit.object.userData.isHead === true;
-      if (bot && bot.alive) {
-        hitAny = true;
-        damageBot(bot, w.damage * (head ? w.headMult : 1), head, shotDir, hit.point);
-      } else if (z && !z.dying) {
+      if (z && (!z.dying || (z.kind === "reviver" && !z.finished))) {
+        // a downed Reviver is still a target: shooting the body finishes it
         hitAny = true;
         addPoints(PTS_HIT);
         // some weapons simply erase anything until a given wave
         const lethal = w.oneShotUntil && game.wave < w.oneShotUntil;
         const dmg = lethal ? z.maxHp : w.damage * (head ? w.headMult : 1);
         damageZombie(z, dmg, head, shotDir, hit.point);
+        if (w.blast) arcBurst(w, hit.point);
       }
       tracer(muzzlePoint, hit.point);
     } else if (wHits.length) {
       tracer(muzzlePoint, wHits[0].point);
+      // where it struck: sparks off metal, dust off stone, splinters off wood, and a hole
+      const wh = wHits[0];
+      const n = wh.face ? wh.face.normal.clone().transformDirection(wh.object.matrixWorld) : FX_UP.clone();
+      fx.impact(wh.point, n, surfaceOf(wh.object)); // leaves its own bullet hole
+      if (w.blast) arcBurst(w, wh.point);
     } else {
       tracer(
         muzzlePoint,
@@ -6552,6 +6305,60 @@ const BONUS_TIME = 30;
 const DROP_LIFE = 22; // how long it waits on the ground
 
 const START_POINTS = 500; // enough to be doing something on the first wave
+
+/*
+ * Starting further in.
+ *
+ * Skipping straight to wave 20 with 500 points would be unplayable: the
+ * zombies are scaled for wave 20 and you would be standing in the spawn room
+ * with a pistol and no way to open a door. So each wave skipped is paid for in
+ * points — the in-game kind, which is what buys doors, walls and the box.
+ *
+ * Coins, the ones that buy skins between runs, are deliberately NOT paid: they
+ * are handed over when a wave is *cleared*, so a wave you never played simply
+ * never pays. That needed no code, only not adding any.
+ */
+/*
+ * Two minutes to open doors, buy a gun off a wall and get a perk before the
+ * first one comes up. Only a run that skipped waves gets it: a wave-1 start
+ * has nothing to spend and nothing to prepare, so it would be two minutes of
+ * standing in an empty street.
+ *
+ * Skippable with B, because being ready in twenty seconds and then waiting a
+ * minute and a half is worse than having no run-up at all.
+ */
+const PREP_TIME = 120;
+
+const SKIP_POINTS = 500;
+
+/*
+ * Ten thousand is as far as it goes, and surviving it is the end of the game.
+ * Clearing wave 10000 rolls over to 10001, and 10001 is not a wave — it is the
+ * ending. Nobody will see it honestly, which is rather the point.
+ */
+const MAX_START_WAVE = 10000;
+const WIN_WAVE = 10001;
+
+/** Offered as one-tap shortcuts; any number up to the maximum can be typed. */
+const START_WAVE_CHOICES = [1, 10, 50, 100, 500, 1000, 5000, 10000];
+
+/** Points you drop in with, given where you chose to start. */
+const startingPoints = (wave) => START_POINTS + (Math.max(1, wave) - 1) * SKIP_POINTS;
+
+/*
+ * Take a typed wave and make it a real one. Anything that is not a number at
+ * all — an empty box, letters, a pasted word — falls back to 1 rather than
+ * making the whole run NaN, which would spawn NaN zombies and hand out NaN
+ * points with nothing to say what went wrong.
+ */
+function setStartWave(n) {
+  const want = Math.floor(Number(n));
+  game.startWaveAt = Number.isFinite(want)
+    ? Math.min(MAX_START_WAVE, Math.max(1, want))
+    : 1;
+  sfx.swap?.();
+  renderPanel();
+}
 const NUKE_POINTS = 400; // what clearing the map with one is worth, and no more
 
 const DROP_TYPES = {
@@ -6638,31 +6445,34 @@ function renderBonuses() {
     .join("");
 }
 
-/* ── projectiles and blasts ──────────────────────────────────── */
+/* ── projectiles ──────────────────────────────────── */
 
 const projectiles = [];
-const blasts = [];
-const boomGeo = new THREE.SphereGeometry(1, 14, 10);
+// a bolt or a rocket body: a capsule lying along its flight
+const PROJECTILE_GEO = new THREE.CapsuleGeometry(0.1, 0.4, 3, 8).rotateX(Math.PI / 2);
 
 function launchProjectile(w) {
   const p = w.projectile;
+  /*
+   * An energy bolt is a glowing capsule, brighter than white so the bloom
+   * carries it; a rocket is a dark body with a hot exhaust. Neither carries a
+   * light any more: adding one mid-game changed the light count and
+   * recompiled every shader in the scene, which was the stutter on firing.
+   */
+  const energy = w.id === "raygun" || w.id === "raygun2";
   const mesh = new THREE.Mesh(
-    UNIT_BOX,
-    new THREE.MeshBasicMaterial({ color: p.colour }),
+    PROJECTILE_GEO,
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(p.colour).multiplyScalar(energy ? 4 : 1) }),
   );
-  mesh.scale.set(0.22, 0.22, 0.5);
+  mesh.scale.set(energy ? 0.7 : 1, energy ? 0.7 : 1, 1);
+  if (!energy) {
+    const flame = new THREE.Mesh(PROJECTILE_GEO, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffa040).multiplyScalar(5) }));
+    flame.scale.set(0.55, 0.55, 0.5);
+    flame.position.z = -0.32;
+    mesh.add(flame);
+  }
   mesh.position.copy(camera.position).addScaledVector(camDir, 0.8);
   scene.add(mesh);
-
-  /*
-   * A rocket in flight lights its own way, but it must not eat the map's
-   * budget — that is spent once and never given back, and a few rockets would
-   * leave the braziers dark for the rest of the run. Only the first couple in
-   * the air carry one, which is as many as you can follow anyway.
-   */
-  if (projectiles.length < 2) {
-    mesh.add(new THREE.PointLight(p.colour, 2.2, 8, 2));
-  }
 
   projectiles.push({
     mesh,
@@ -6670,51 +6480,63 @@ function launchProjectile(w) {
     gravity: p.gravity,
     radius: p.radius,
     damage: p.damage,
+    // the wave this gun erases anything below, carried to the blast
+    oneShotUntil: p.oneShot ? w.oneShotUntil : 0,
+    colour: energy ? p.colour : null,
     life: 6,
   });
 }
 
-function explode(pos, radius, dmg) {
-  const shell = new THREE.Mesh(
-    boomGeo,
-    new THREE.MeshBasicMaterial({ color: 0xffb057, transparent: true, opacity: 0.7 }),
-  );
-  shell.position.copy(pos);
-  shell.scale.setScalar(0.4);
-  scene.add(shell);
+/*
+ * `oneShotUntil` is optional and defaults to off, so the four other callers —
+ * the fuel barrel, the Strafing Run, thrown lethals and the rocket — carry on
+ * doing ordinary falloff damage without knowing this exists.
+ */
+/*
+ * An Arc round bursting where it lands. A charged-round burst, not a
+ * rocket: quieter, so a held trigger is not a string of thunderclaps, but it
+ * catches everything round the point it struck.
+ */
+function arcBurst(w, at) {
+  explode(at.clone(), w.blast.radius, w.blast.damage, 0, w.blast.colour, { quiet: true });
+}
 
-  const light = new THREE.PointLight(0xffa050, 26, radius * 3, 2);
-  light.position.copy(pos);
-  scene.add(light);
-  blasts.push({ shell, light, t: 0, radius });
-
-  spatter(pos, new THREE.Vector3(0, 1, 0), 18, dirtMat);
-  sfx.explosion?.(pos.distanceTo(player.pos));
-
+function explode(pos, radius, dmg, oneShotUntil = 0, colour = null, opts = {}) {
   /*
-   * Everything in the blast, on both sides. Bots were missed out entirely, so
-   * a rocket, a grenade launcher, a ray gun, a thrown grenade and a Strafing Run
-   * run all went straight through them — every explosive in the game did
-   * nothing in a free-for-all.
+   * The fireball, smoke, debris, shockwave and scorch are the effects
+   * module's, with a pooled light — a light made per blast changed the light
+   * count and recompiled every shader in the scene, which was the hitch on
+   * every rocket. An energy bolt bursts in its own colour instead of fire.
    */
-  for (const b of bots) {
-    if (!b.alive) continue;
-    const d = b.group.position.distanceTo(pos);
-    if (d > radius) continue;
-    damageBot(b, dmg * (1 - d / radius), false, new THREE.Vector3(0, 1, 0), b.group.position);
-  }
+  fx.explosion(pos, radius, colour);
+  fx.dirt(pos, radius > 4 ? 12 : 3);
+  if (opts.quiet) sfx.arcBurst(pos);
+  else sfx.explosion(pos);
 
   for (const z of zombies) {
-    if (z.dying > 0) continue;
+    // a downed Reviver is still there to be finished, by a blast as by a bullet
+    if (z.dying > 0 && !(z.kind === "reviver" && !z.finished)) continue;
     const d = z.group.position.distanceTo(pos);
     if (d > radius) continue;
     addPoints(PTS_HIT);
-    damageZombie(z, dmg * (1 - d / radius), false, new THREE.Vector3(0, 1, 0), z.group.position);
+    // some weapons simply erase anything until a given wave, blast included
+    const lethal = oneShotUntil > 0 && game.wave < oneShotUntil;
+    const hit = lethal ? z.maxHp : dmg * (1 - d / radius);
+    damageZombie(z, hit, false, new THREE.Vector3(0, 1, 0), z.group.position);
+    if (Math.random() < crawlerChance(z, 1 - d / radius, !!opts.quiet)) makeCrawler(z);
   }
 
-  // your own rocket will hurt you
-  const own = player.pos.distanceTo(pos);
-  if (own < radius) hurtPlayer(dmg * (1 - own / radius) * 0.35);
+  /*
+   * Your own blast no longer hurts you — and that is every explosive in the
+   * game, not just the one this was changed for: rockets, the grenade
+   * launcher, both ray guns, thrown lethals and the Strafing Run all arrive
+   * here.
+   *
+   * It used to take 35% of the falloff damage off you. That is a sensible rule
+   * in a game where you choose your range, and a punishing one in a game whose
+   * whole pressure is a crowd closing to arm's length — the moment an
+   * explosive is worth firing is the moment it is pointed at your own feet.
+   */
 }
 
 function updateProjectiles(dt) {
@@ -6734,7 +6556,13 @@ function updateProjectiles(dt) {
 
     const done = hits.length || p.life <= 0 || p.mesh.position.y < -1;
     if (done) {
-      explode(hits.length ? hits[0].point : p.mesh.position, p.radius, p.damage);
+      explode(
+        hits.length ? hits[0].point : p.mesh.position,
+        p.radius,
+        p.damage,
+        p.oneShotUntil ?? 0,
+        p.colour ?? null,
+      );
       scene.remove(p.mesh);
       p.mesh.material.dispose();
       projectiles.splice(i, 1);
@@ -6743,20 +6571,6 @@ function updateProjectiles(dt) {
 
     p.mesh.position.addScaledVector(p.vel, dt);
     p.mesh.lookAt(p.mesh.position.clone().add(p.vel));
-  }
-
-  for (let i = blasts.length - 1; i >= 0; i--) {
-    const b = blasts[i];
-    b.t += dt;
-    const k = Math.min(1, b.t / 0.4);
-    b.shell.scale.setScalar(0.4 + k * b.radius);
-    b.shell.material.opacity = 0.7 * (1 - k);
-    b.light.intensity = 26 * (1 - k);
-    if (k >= 1) {
-      scene.remove(b.shell, b.light);
-      b.shell.material.dispose();
-      blasts.splice(i, 1);
-    }
   }
 }
 
@@ -6809,10 +6623,15 @@ function describeThing(t) {
       ? { cost: 0, owned: true, line: `${p.name.toUpperCase()} — ALREADY YOURS` }
       : { cost: p.cost, line: `${p.name.toUpperCase()} — ${p.cost} POINTS · ${p.desc}` };
   }
+  if (t.kind === "door" && t.barrier.vault && !quest.powered) {
+    return { cost: 0, owned: true, line: "THE VAULT — NEEDS POWER" };
+  }
   if (t.kind === "door") return { cost: t.barrier.cost, line: `CLEAR THE WAY — ${t.barrier.cost} POINTS` };
   if (t.kind === "wall") {
-    const held = game.slots.some((s) => s.id === t.wall.weaponId);
-    const cost = held ? Math.round(t.wall.cost * 0.5) : t.wall.cost;
+    const slot = game.slots.find((s) => s.id === t.wall.weaponId);
+    const held = !!slot;
+    // the same price buyWallGun charges: an upgraded gun refills at the Upgrader's rate
+    const cost = held ? (slot.up ? PAP_REFILL : Math.round(t.wall.cost * 0.5)) : t.wall.cost;
     return { cost, line: `${t.wall.name.toUpperCase()} — ${cost} POINTS${held ? " · AMMO" : ""}` };
   }
   if (t.kind === "pack") {
@@ -6824,8 +6643,10 @@ function describeThing(t) {
   if (t.kind === "bank") {
     return {
       cost: 0,
-      keys: "F/C",
-      line: `BANK — F PUTS ${BANK_STEP} IN · C TAKES ${BANK_STEP} OUT · ${bank.points} HELD`,
+      keys: depositsOpen() ? "F/C" : "C",
+      line: depositsOpen()
+        ? `BANK — F PUTS ${BANK_STEP} IN · C TAKES ${BANK_STEP} OUT · ${bank.points} HELD`
+        : `BANK — C TAKES ${BANK_STEP} OUT · ${bank.points} HELD · NO DEPOSITS, YOU SKIPPED IN`,
     };
   }
   if (t.kind === "bench") {
@@ -6885,6 +6706,12 @@ function updateBoxPrompt() {
   nearPerk = nearThing?.kind === "perk" ? nearThing.machine : null;
 
   const el = ui.prompt;
+  // TAKE belongs to the bank only: decided before the early return, or it
+  // stayed on screen after you walked away from the teller
+  if (touchMode) {
+    $("t-bank")?.classList.toggle("hidden", nearThing?.kind !== "bank");
+    $("t-use")?.classList.toggle("ready", !!nearThing);
+  }
   if (!nearThing) {
     el.classList.add("hidden");
     return;
@@ -6935,7 +6762,7 @@ function grantFromBox() {
   syncHud();
   // the jet gun comes out of the box now rather than off a workbench
   if (id === "jetgun") {
-    banner("JET GUN", 2000);
+    banner("WIND CANNON", 2000);
   }
 }
 
@@ -6948,6 +6775,16 @@ function swing(w) {
   // a knife on Q must not stop you shooting; a knife in hand still does
   if (curWeapon().melee) game.cooldown = w.rpm;
   game.recoil = w.recoil;
+  /*
+   * Running gets the thrust, anything else gets the cut. `isRunning` is the
+   * same flag the movement code reads, so what you see is what your feet are
+   * actually doing — crouching drops you out of it, which is why it is tested.
+   */
+  const thrusting = isRunning && !crouching;
+  game.stabKind = thrusting ? "stab" : "slash";
+  game.stab = thrusting ? STAB_TIME : SLASH_TIME;
+  // the cooldown follows the attack, so neither can cut its own animation off
+  game.knifeCd = game.stab + 0.06;
   sfx.shot(w);
 
   camera.getWorldDirection(camDir);
@@ -6955,22 +6792,33 @@ function swing(w) {
   const hits = raycaster.intersectObjects(hitboxes, false);
 
   if (hits.length && hits[0].distance <= w.range) {
-    const bot = hits[0].object.userData.bot;
-    if (bot && bot.alive) {
-      ui.crosshair.classList.add("hit");
-      setTimeout(() => ui.crosshair.classList.remove("hit"), 110);
-      damageBot(bot, 200, false, camDir, hits[0].point);
-      syncHud();
-      return;
-    }
     const z = hits[0].object.userData.zombie;
-    if (z && !z.dying) {
+    if (z && (!z.dying || (z.kind === "reviver" && !z.finished))) {
       ui.crosshair.classList.add("hit");
       setTimeout(() => ui.crosshair.classList.remove("hit"), 110);
       addPoints(PTS_HIT);
       z.knifed = true; // remember what finished it, for the bonus
       damageZombie(z, z.maxHp / game.wave, false, camDir, hits[0].point);
       z.knifed = false;
+      const wound = hits[0].point.clone();
+      if (game.stabKind === "stab") {
+        /*
+         * The thrust leaves a hole. The blood is timed to the blade coming
+         * back out rather than going in — it follows the knife rather than
+         * arriving ahead of it — and keeps running after, because a stab
+         * wound does.
+         */
+        setTimeout(() => bleedFrom(wound, 14), 420);
+        setTimeout(() => bleedFrom(wound, 10), 650);
+        setTimeout(() => bleedFrom(wound, 8), 900);
+      } else if (z.dying > 0) {
+        // the cut only takes one apart if it was the blow that finished it
+        cutInHalf(z, camDir);
+      } else {
+        bleedFrom(wound, 10);
+      }
+      game.knifeBlood = Math.min(1, (game.knifeBlood ?? 0) + KNIFE_BLOOD_PER_HIT);
+      paintKnife();
     }
   }
   syncHud();
@@ -6978,7 +6826,8 @@ function swing(w) {
 
 function killZombie(z) {
   if (z.dying > 0) return;
-  if (powerActive("vamp")) player.hp = Math.min(player.maxHp + 50, player.hp + powerAmount("vamp"));
+  if (Math.random() < 0.55) sfx.zombieDeath(new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1.4, z.group.position.z), z.persona?.seed / 100);
+  if (powerActive("vamp")) player.hp = Math.min(player.maxHp, player.hp + powerAmount("vamp"));
   z.dying = 0.001;
   addPoints(z.knifed ? PTS_KNIFE_KILL : PTS_KILL);
   // A Reviver is only down. It pays out — the kill, the drop, the ammo —
@@ -7008,8 +6857,11 @@ function damageZombie(z, amount, head, dir, point) {
   if (z.dying > 0) return; // a body cannot be killed twice
   z.hp -= bonusActive("instakill") ? z.maxHp : amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1);
   z.flash = 1;
+  z.flinchSide = Math.random() < 0.5 ? 1 : -1;
   spatter(point, dir, head ? 14 : 7);
-  head ? sfx.headshot() : sfx.flesh();
+  // the spray is gone in half a second; this is what runs out of the hole
+  if (point) bleedFrom(point, head ? 5 : 3);
+  head ? sfx.headshot(point) : sfx.flesh(point);
   if (z.hp <= 0) killZombie(z);
 }
 
@@ -7059,18 +6911,6 @@ function updatePowerHud() {
 
 function activatePower() {
   if (!game.running || game.over) return;
-  /*
-   * Skin powers are a zombies thing. In a free-for-all they would decide the
-   * fight rather than the shooting — one player turning invisible or taking no
-   * damage for eight seconds is not something the other side can answer, and
-   * the skins are bought with coins, so it would be paying to win.
-   */
-  if (game.dm) {
-    toast("NO POWERS IN MULTIPLAYER");
-    sfx.dryFire();
-    return;
-  }
-
   const p = skinById(wallet.equipped).power;
   if (!p) {
     toast("THIS SKIN HAS NO POWER");
@@ -7161,6 +7001,8 @@ function drawMinimap() {
   for (const m of perkMachines) dot(m.x, m.z, "rgba(95,215,122,0.75)", 2.5);
   for (const b of mysteryBoxes) dot(b.x, b.z, "rgba(255,180,60,0.85)", 3);
   for (const p of partPickups) if (!p.taken) dot(p.x, p.z, "rgba(111,211,255,0.8)", 2.5);
+  // a gun on the floor is worth seeing from across the map
+  for (const d of dropped) dot(d.x, d.z, "rgba(255,201,74,0.9)", 2.5);
   for (const m of packMachines) dot(m.x, m.z, "rgba(63,143,90,0.9)", 3);
   for (const t of bankTellers) dot(t.x, t.z, "rgba(201,162,39,0.9)", 3);
 
@@ -7171,12 +7013,6 @@ function drawMinimap() {
     dot(z.group.position.x, z.group.position.z, boss ? "#ff9d3b" : "#ff4a4a", boss ? 4 : 2.6);
   }
   if (prisoner.alive) dot(prisoner.x, prisoner.z, "#6fd3ff", 4);
-  // a UAV is the only thing that puts the other side on your map
-  if (game.dm && uavUp()) {
-    for (const b of bots) {
-      if (b.alive) dot(b.group.position.x, b.group.position.z, "#ff4a4a", 3);
-    }
-  }
 
   /*
    * And you, pointing the way you are looking. The dial is fixed, so this is
@@ -7202,7 +7038,7 @@ function drawMinimap() {
 function applyPowerPart(part) {
   const { effect, amount } = part;
 
-  if (effect === "heal") player.hp = Math.min(player.maxHp + 50, player.hp + amount);
+  if (effect === "heal") player.hp = Math.min(player.maxHp, player.hp + amount);
 
   if (effect === "refill") {
     for (const s of game.slots) {
@@ -7269,8 +7105,12 @@ function nukeTheMap() {
 function startReload() {
   const w = curWeapon();
   if (w.melee) return; // nothing to load
+  if (w.infinite) return; // and nothing to load it from
   if (game.reloadTimer > 0 || curSlot().mag >= w.mag || curSlot().reserve <= 0) return;
   game.reloadTimer = w.reload * (hasPerk("speed") ? 0.5 : 1);
+  // how long this reload is in all, so the hands can be shown partway through it
+  game.reloadTotal = game.reloadTimer;
+  game.inspectT = -1;
   sfx.reload();
   syncHud();
 }
@@ -7343,9 +7183,8 @@ function movePlayer(dt) {
   const speed =
     (crouching ? CROUCH_SPEED : running ? RUN_SPEED : WALK_SPEED) *
     (powerActive("sprint") ? powerAmount("sprint") : 1) *
-    (player.slow > 0 ? 0.45 : 1) *
     (hasPerk("stamin") ? 1.5 : 1) *
-    (aiming() ? AIM_WALK * (curWeapon().adsWalk ?? 1) : 1); // stocked, you keep more of it
+    (aiming() ? AIM_WALK : 1);
 
   if (moving) wish.normalize().multiplyScalar(speed);
 
@@ -7406,7 +7245,10 @@ function movePlayer(dt) {
 
   // head bob while grounded and moving
   const speedNow = player.vel.length();
+  const bobWas = Math.sin(player.bob);
   player.bob += dt * speedNow * 1.5;
+  // a footfall every time the bob passes through the middle
+  if (player.grounded && speedNow > 0.8 && Math.sign(Math.sin(player.bob)) !== Math.sign(bobWas)) sfx.step(speedNow > WALK_SPEED * 1.5);
   const bobAmount = player.grounded ? Math.sin(player.bob) * 0.035 : 0;
 
   // ease between standing and sitting rather than snapping
@@ -7448,9 +7290,32 @@ function movePlayer(dt) {
     viewCam.lookAt(eyeAt);
   }
   viewCam.updateProjectionMatrix();
-  // whichever way you are looking, the gun in your hands is only drawn in first
-  const heldVm = viewmodels[curSlot()?.id];
-  if (heldVm) heldVm.visible = view.mode === 0;
+  /*
+   * Whichever way you are looking, what is in your hands is only drawn in
+   * first person.
+   *
+   * Q stabs with whatever you are holding, so for the length of the thrust the
+   * knife is shown and the gun is put away behind it. Without that swap the one
+   * weapon with a swing of its own would be the one weapon you never see
+   * swing — you would hear the stab and watch a rifle sit still.
+   */
+  /*
+   * This decides it for ALL of them, every frame, rather than trusting each
+   * place that changes weapons to have put the last one away.
+   *
+   * Nine different places used to set a viewmodel's visibility — switching,
+   * the box, a wall buy, dropping, picking up, starting a run —
+   * and every one of them had to remember to hide the outgoing gun. Two did
+   * not. `resetGame` showed the pistol by name, which stopped being the gun
+   * you start with the moment starter weapons let you choose; and picking one
+   * up off the floor never hid what you were already holding. Both left two
+   * guns drawn over each other, which is most visible during a reload, when
+   * one of them dips and uncovers the other.
+   *
+   * Setting a boolean on thirty-eight groups costs nothing, and it makes the
+   * bug unrepeatable rather than fixed twice.
+   */
+  syncViewmodels();
 
   /*
    * You, seen from outside.
@@ -7475,11 +7340,17 @@ function movePlayer(dt) {
 
     // legs walk when you do, and the whole thing crouches when you crouch
     const speed = Math.hypot(player.vel.x, player.vel.z);
-    bodyStep += dt * speed * 1.9;
-    const swing = speed > 0.4 ? Math.sin(bodyStep) * 0.7 : 0;
-    playerBody.userData.legL.rotation.x = swing;
-    playerBody.userData.legR.rotation.x = -swing;
-    playerBody.scale.y = crouching ? 0.72 : 1;
+    bodyStep += dt * Math.min(speed, 7) * 1.7;
+    const ud = playerBody.userData;
+    poseSoldier(ud.rig, {
+      speed,
+      phase: bodyStep,
+      crouch: crouching ? 1 : 0,
+      aimPitch: -Math.asin(THREE.MathUtils.clamp(camDir.y, -1, 1)),
+      gun: ud.gun,
+      gripR: ud.gripR,
+      gripL: ud.gripL,
+    }, game.time);
   } else if (playerBody) {
     playerBody.visible = false;
   }
@@ -7493,10 +7364,39 @@ function pushOutCopy(pos, radius, feetY) {
 }
 
 // ── zombie ai ────────────────────────────────────────────────────
+
+/* How close a zombie must get, along the ground, before it leaps up to you. */
+const LEAP_REACH = 4.5;
+
+/*
+ * A leap that lands where it is aimed: up to clear the target height with a
+ * little to spare, across at whatever speed covers the distance in exactly
+ * the time it is in the air.
+ */
+function startLeap(z, g, tx, tz, ty) {
+  const dx = tx - g.position.x;
+  const dz = tz - g.position.z;
+  const rise = Math.max(0.3, ty - z.y);
+  const spare = 0.55;
+  const vy = Math.sqrt(2 * GRAVITY * (rise + spare));
+  const flight = vy / GRAVITY + Math.sqrt((2 * spare) / GRAVITY);
+  z.vy = vy;
+  z.leapVx = dx / flight;
+  z.leapVz = dz / flight;
+  z.leapT = flight + 0.1;
+  z.grounded = false;
+  z.jumpCd = 1.5;
+}
+
+/* Room overhead for the arc — a zombie under a floor does not try to jump through it. */
+function leapRoom(g, z, rise) {
+  return ceilingAt(g.position, z.radius, z.y) > z.y + rise + 0.55 + 1.8;
+}
 const toPlayer = new THREE.Vector3();
 const sep = new THREE.Vector3();
 
 function updateZombies(dt) {
+  let stepsHeard = 0; // footfalls this frame: a crowd should not machine-gun them
   // Cryo Burst stops them dead; Tar Field slows the whole horde.
   const hordeK = powerActive("freeze") ? 0 : powerActive("slowfield") ? powerAmount("slowfield") : 1;
 
@@ -7506,9 +7406,69 @@ function updateZombies(dt) {
 
     if (z.dying > 0) {
       z.dying += dt;
+      /*
+       * Finished by the Wind Cannon: there is no fall and no body. It locks
+       * where it stands, crackles, and goes to ash in under a second.
+       */
+      if (z.dust) {
+        if (!z.dustOff) {
+          z.dustOff = true;
+          unregisterZombie(z);
+        }
+        const k = Math.min(1, z.dying / 0.9);
+        poseZombie(z.rig, { mode: "die", die: Math.min(z.dying, 0.2), kind: z.kind, crawler: z.crawler }, z.persona, game.time);
+        z.rig.uniforms.uOpacity.value = 1 - k;
+        z.rig.uniforms.uShock.value.setRGB(0.45, 0.8, 1).multiplyScalar((1 - k) * (1 + Math.random()));
+        if (Math.random() < 0.5) fx.dirt(new THREE.Vector3(g.position.x, z.y + 0.3 + Math.random() * 1.3, g.position.z), 2);
+        if (k >= 1) removeZombie(z, i);
+        continue;
+      }
       const fall = Math.min(1, z.dying / 1.3);
-      g.rotation.x = -fall * Math.PI * 0.5;
-      g.position.y = z.y - fall * 0.35;
+
+      /*
+       * Going down like something that was standing, rather than a felled
+       * tree.
+       *
+       * The old fall was one rotation about the middle over 1.3 seconds, which
+       * is why every corpse dropped at the same speed, in the same direction,
+       * perfectly straight. Three things fix that: the knees give before the
+       * body does, so it sinks before it tips; the topple runs on an eased
+       * curve, so it starts slow and arrives fast the way a falling weight
+       * does; and each zombie gets its own lean and twist at spawn, so a pile
+       * of them does not look like a row of dominoes.
+       */
+      // the fall itself is posed on the skeleton (src/gfx/anim.js); once it
+      // has settled the body is left exactly as it landed
+      if (!z.posedDead) {
+        poseZombie(z.rig, { mode: "die", die: z.dying, kind: z.kind, halved: z.halved, crawler: z.crawler }, z.persona, game.time);
+        if (z.dying > 2.2) z.posedDead = true;
+      }
+      // the red of the killing shot fades on the body too
+      if (z.flash > 0) {
+        z.flash = Math.max(0, z.flash - dt * 5);
+        z.rig.uniforms.uFlash.value = z.flash;
+      }
+      g.position.y = z.y;
+
+      // a half that has been cut off falls on its own, and keeps its spin
+      if (z.topHalf) {
+        const top = z.topHalf;
+        z.topVel.y -= 14 * dt;
+        top.position.addScaledVector(z.topVel, dt);
+        top.rotation.x += z.topSpin.x * dt;
+        top.rotation.y += z.topSpin.y * dt;
+        top.rotation.z += z.topSpin.z * dt;
+        if (top.position.y < 0.26) {
+          top.position.y = 0.26;
+          // it lands, slides a little and stops rolling
+          z.topVel.set(z.topVel.x * 0.3, 0, z.topVel.z * 0.3);
+          z.topSpin.multiplyScalar(0.3);
+          if (!z.topLanded) {
+            z.topLanded = true;
+            bleedFrom(top.position, 10);
+          }
+        }
+      }
 
       // A Reviver is only down, not out. Shoot the body to finish it.
       if (z.kind === "reviver" && !z.finished) {
@@ -7525,8 +7485,9 @@ function updateZombies(dt) {
           z.alive = true;
           z.hp = z.maxHp * 0.6;
           g.rotation.x = 0;
+          z.posedDead = false;
           spatter(g.position, new THREE.Vector3(0, 1, 0), 10);
-          sfx.dig(g.position.distanceTo(player.pos));
+          sfx.dig(g.position);
           continue;
         }
         continue; // stays targetable while down
@@ -7535,7 +7496,7 @@ function updateZombies(dt) {
       // everything else lies there a while, then fades out
       if (z.dying > CORPSE_TIME) {
         const gone = Math.min(1, (z.dying - CORPSE_TIME) / 2);
-        for (const m of z.mats) m.opacity = 1 - gone;
+        z.rig.uniforms.uOpacity.value = 1 - gone;
         if (gone >= 1) removeZombie(z, i);
       } else if (z.corpseCleared !== true && fall >= 1) {
         z.corpseCleared = true;
@@ -7560,10 +7521,7 @@ function updateZombies(dt) {
       );
 
       // scrabbling for purchase
-      const t = game.time * 11;
-      g.rotation.z = Math.sin(t) * 0.11;
-      z.legL.rotation.x = 0.55 + Math.sin(t) * 0.3;
-      z.legR.rotation.x = 0.55 - Math.sin(t) * 0.3;
+      poseZombie(z.rig, { mode: "rise", rise: 1 - k, kind: z.kind, attack: -1, flinch: z.flash }, z.persona, game.time);
 
       if (Math.random() < dt * 7) {
         spatter(
@@ -7672,13 +7630,25 @@ function updateZombies(dt) {
       mvz = z.flankZ;
     }
 
+    // held in the Wind Cannon's beam: it can hardly move, and cannot strike
+    const held = (z.para ?? 0) > 0;
+    if (held) z.para -= dt;
+    else z.paraT = 0;
+    const paraK = held ? 0.06 : 1;
+
     const keepAway = z.kind === "marksman" && dist < 26;
-    if (keepAway) {
-      const stunK0 = (z.stun ?? 0) > 0 ? 0.25 : 1;
+    // mid-leap it is carried by the leap, not walking, and nothing stops it
+    const leaping = (z.leapT ?? 0) > 0;
+    if (leaping) {
+      z.leapT -= dt;
+      g.position.x += z.leapVx * dt;
+      g.position.z += z.leapVz * dt;
+    } else if (keepAway) {
+      const stunK0 = ((z.stun ?? 0) > 0 ? 0.25 : 1) * paraK;
       g.position.x -= mvx * z.speed * hordeK * stunK0 * dt;
       g.position.z -= mvz * z.speed * hordeK * stunK0 * dt;
     } else if (dist > 1.35) {
-      const stunK = (z.stun ?? 0) > 0 ? 0.25 : 1;
+      const stunK = ((z.stun ?? 0) > 0 ? 0.25 : 1) * paraK;
       if ((z.stun ?? 0) > 0) z.stun -= dt;
       g.position.x += (mvx * z.speed * hordeK * stunK + sep.x * 5) * dt;
       g.position.z += (mvz * z.speed * hordeK * stunK + sep.z * 5) * dt;
@@ -7688,8 +7658,10 @@ function updateZombies(dt) {
 
       z.attackCd -= dt;
       // can't claw you from the top of a crate
-      if (z.attackCd <= 0 && hordeK > 0 && Math.abs(z.y - player.pos.y) < 1.6) {
+      if (z.attackCd <= 0 && hordeK > 0 && !held && Math.abs(z.y - player.pos.y) < 1.6) {
         z.attackCd = 1.05;
+        z.attackT = 0; // the swing that goes with it
+        if (Math.random() < 0.6) sfx.screech(new THREE.Vector3(g.position.x, z.y + 1.6, g.position.z), z.persona.seed / 100);
         hurtPlayer(z.damage, ZOMBIE_TYPES[z.kind]?.label ?? "a zombie");
         // Thorns: whatever reaches you pays for it
         if (powerActive("thorns")) {
@@ -7701,7 +7673,7 @@ function updateZombies(dt) {
       }
     }
 
-    const blockedBy = pushOut(g.position, z.radius, z.y);
+    const blockedBy = leaping ? 0 : pushOut(g.position, z.radius, z.y);
     const touching = blockedBy > 0;
 
     g.position.x = THREE.MathUtils.clamp(g.position.x, -HALF + 1, HALF - 1);
@@ -7715,7 +7687,8 @@ function updateZombies(dt) {
     const dy = player.pos.y - z.y;
     z.jumpCd -= dt;
 
-    if (dy > FLOOR_RISE && touching && dist < 10) z.climbing = true;
+    // nothing with no legs is going up a wall after you
+    if (dy > FLOOR_RISE && touching && dist < 10 && !z.crawler) z.climbing = true;
 
     if (z.climbing) {
       if (dy < 0.4 || !touching) {
@@ -7732,7 +7705,7 @@ function updateZombies(dt) {
     }
 
     // ── the hopper: bounds along, then throws itself at you ──
-    if (z.kind === "hopper" && z.grounded && !z.climbing) {
+    if (z.kind === "hopper" && z.grounded && !z.climbing && !z.crawler) {
       z.hopCd = (z.hopCd ?? 0) - dt;
       if (z.hopCd <= 0) {
         const pounce = dist < 13;
@@ -7752,13 +7725,14 @@ function updateZombies(dt) {
       const clearShot =
         dist < 60 &&
         !pathBlocked(g.position.x, g.position.z, toPlayer.x, toPlayer.z, z.y, z.radius, Math.min(dist, 60));
-      if (clearShot && z.shotCd <= 0) {
+      if (clearShot && z.shotCd <= 0 && !held) {
         z.shotCd = 3.2;
+        z.reveal = 1.4; // half-invisible until it attacks
         tracer(
           new THREE.Vector3(g.position.x, z.y + 1.5, g.position.z),
           new THREE.Vector3(player.pos.x, player.pos.y + 1.3, player.pos.z),
         );
-        sfx.shot({ tone: 260, volume: 0.8 });
+        sfx.shotAt(new THREE.Vector3(g.position.x, z.y + 1.5, g.position.z), "sniper", 0.85);
         /*
          * Half its shots go wide. A sniper that never misses is not a fight,
          * it is a tax on standing still — and seventy damage landing every
@@ -7776,16 +7750,31 @@ function updateZombies(dt) {
     }
 
     if (!z.climbing) {
-      if (z.grounded) {
-        if (touching && blockedBy <= z.y + 1.5) {
-          // low cover: an ordinary hop over it
-          z.vy = Math.sqrt(2 * GRAVITY * (blockedBy - z.y + 0.35));
-          z.grounded = false;
-        } else if (dy > 0.9 && dy <= FLOOR_RISE && dist < 10 && z.jumpCd <= 0) {
-          // one storey above: a standing leap that actually reaches
-          z.vy = Math.sqrt(2 * GRAVITY * (dy + 0.7));
-          z.jumpCd = 1.1;
-          z.grounded = false;
+      /*
+       * One jump, and it lands. Leaping straight up from wherever it stood,
+       * again and again while still out of reach, is what made them bounce
+       * their way towards you. Now a zombie waits until it is close enough,
+       * works out the arc that puts it down beside you, and makes it once;
+       * low cover in its way gets one hop that carries it over, not a hop on
+       * the spot until it happens to drift across the top.
+       */
+      if (z.grounded && !leaping && !held && z.jumpCd <= 0 && !z.crawler) {
+        const rise = blockedBy - z.y;
+        const playerUp = Math.abs(player.pos.y - blockedBy) < 0.6;
+        if (
+          dy > 0.9 &&
+          dy <= FLOOR_RISE &&
+          dist < LEAP_REACH &&
+          dist > 0.6 &&
+          leapRoom(g, z, dy) &&
+          !pathBlocked(g.position.x, g.position.z, toPlayer.x, toPlayer.z, player.pos.y, z.radius, dist)
+        ) {
+          // you are up there: a leap that comes down just short of you
+          const stop = Math.min(0.55, dist * 0.3);
+          startLeap(z, g, player.pos.x - toPlayer.x * stop, player.pos.z - toPlayer.z * stop, player.pos.y);
+        } else if (touching && rise > STEP && (rise <= 1.6 || (playerUp && rise <= FLOOR_RISE)) && leapRoom(g, z, rise)) {
+          // something in the way: up and over it in one go
+          startLeap(z, g, g.position.x + mvx * 1.7, g.position.z + mvz * 1.7, blockedBy);
         }
       }
 
@@ -7807,6 +7796,7 @@ function updateZombies(dt) {
         z.y = zFloor;
         z.vy = 0;
         z.grounded = true;
+        z.leapT = 0; // landed: the leap is over
       } else {
         z.grounded = false;
       }
@@ -7815,37 +7805,59 @@ function updateZombies(dt) {
     // face where it is actually going, not where you are
     g.rotation.y = Math.atan2(mvx, mvz);
 
-    // shambling walk — legs tuck up while airborne
-    z.phase += dt * z.speed * hordeK * 3.4;
-    const swing = z.grounded ? Math.sin(z.phase) : 0.9;
-    z.legL.rotation.x = swing * 0.75;
-    z.legR.rotation.x = z.grounded ? -swing * 0.75 : 0.9 * 0.75;
-    g.position.y = z.y + (z.grounded ? Math.abs(Math.sin(z.phase * 0.5)) * 0.05 : 0);
-    g.rotation.z = z.grounded ? Math.sin(z.phase * 0.5) * 0.06 : 0;
-
     /*
-     * The rest of it moves too. Legs alone read as a mannequin sliding along:
-     * what sells a shamble is the weight going side to side above the hips,
-     * the shoulders rolling half a step behind, and the outstretched arms
-     * swinging loose because nothing is holding them steady any more. The
-     * hunch (body.rotation.x) is the pose and stays where it was set.
+     * The walk, and everything else it is doing, is posed on the skeleton
+     * (src/gfx/anim.js): the shamble with its hips swaying and its arms loose,
+     * the run of the fast ones, the climb, the swing at you and the flinch
+     * when it is hit. The fast ones take longer strides rather than faster
+     * steps, or they read as clockwork.
      */
-    if (z.body) {
-      const roll = Math.sin(z.phase * 0.5 - 0.6);
-      z.body.rotation.y = roll * 0.11;
-      z.body.rotation.z = roll * 0.07;
-      const loose = Math.sin(z.phase + 0.9) * 0.1;
-      z.armL.rotation.x = z.armL.userData.rest + loose;
-      z.armR.rotation.x = z.armR.userData.rest - loose;
-      z.armL.rotation.z = 0.12 + roll * 0.06;
-      z.armR.rotation.z = -0.12 + roll * 0.06;
+    const fast = (z.kind === "runner" || z.kind === "finisher") && !z.crawler;
+    z.phase += dt * z.speed * hordeK * paraK * (fast ? 1.9 : z.crawler ? 4.2 : 3.4);
+    // a footfall at each step, from the few close enough to hear
+    const stepS = Math.sign(Math.sin(z.phase));
+    if (stepS !== z.stepS) {
+      z.stepS = stepS;
+      if (z.grounded && dist < 16 && hordeK > 0 && !held && stepsHeard < 3) {
+        stepsHeard++;
+        sfx.shuffle(new THREE.Vector3(g.position.x, z.y + 0.1, g.position.z), z.kind === "bigdude" || z.kind === "fat");
+      }
     }
+    g.position.y = z.y;
+    // the shadow at its feet belongs on the ground, not in the air with it
+    if (z.rig.blob) z.rig.blob.visible = z.grounded && !z.climbing;
+    if (z.attackT >= 0) z.attackT += dt;
+    const swingAt = z.attackT >= 0 && z.attackT < 0.65 ? z.attackT / 0.65 : -1;
+    if (swingAt < 0) z.attackT = -1;
+    poseZombie(
+      z.rig,
+      {
+        mode: z.climbing ? "climb" : !z.grounded ? "air" : hordeK === 0 ? "stand" : fast ? "run" : "walk",
+        phase: z.phase,
+        kind: z.kind,
+        crawler: z.crawler,
+        attack: swingAt,
+        // in the beam it seizes: the whole body jerking, side to side
+        flinch: held ? 0.3 + 0.3 * Math.abs(Math.sin(game.time * 47 + z.phase)) : z.flash,
+        flinchSide: held ? (Math.sin(game.time * 31 + z.persona.seed) > 0 ? 1 : -1) : z.flinchSide ?? 1,
+      },
+      z.persona,
+      game.time,
+    );
+    z.rig.uniforms.uShock.value.setRGB(0.35, 0.75, 1).multiplyScalar(held ? 0.7 + Math.random() * 0.9 : 0);
 
     // hit flash
     if (z.flash > 0) {
       z.flash = Math.max(0, z.flash - dt * 5);
-      // the eyes keep their own glow, so they are not flashed
-      for (const m of z.flashMats) m.emissive.setRGB(z.flash * 0.9, 0, 0);
+      z.rig.uniforms.uFlash.value = z.flash;
+    }
+
+    // the Marksman shows itself for a moment every time it fires
+    if (z.kind === "marksman") {
+      z.reveal = Math.max(0, (z.reveal ?? 0) - dt);
+      const want = z.reveal > 0 ? 1 : 0.45;
+      const u = z.rig.uniforms.uOpacity;
+      u.value += (want - u.value) * Math.min(1, dt * 8);
     }
 
     /*
@@ -7868,7 +7880,8 @@ function updateZombies(dt) {
     z.growlCd -= dt;
     if (z.growlCd <= 0) {
       z.growlCd = 4 + Math.random() * 8;
-      if (dist < 22 && game.running) sfx.growl();
+      // groaning from where it is, so you can hear which way it is coming
+      if (dist < 34 && game.running) sfx.growl(new THREE.Vector3(g.position.x, z.y + 1.6, g.position.z), z.persona.seed / 100);
     }
   }
 }
@@ -7895,31 +7908,60 @@ const clock = new THREE.Clock();
 
 function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
+  tickFps();
 
   // main screen: just the character on his dais
   if (inLobby) {
     lobbyGuy.rotation.y += dt * 0.4;
-    renderer.render(lobbyScene, lobbyCam);
+    lobbyState.time += dt;
+    ensureLobbyFigure();
+    // sculpt the zombie builds while nothing is happening, one every second,
+    // so the first of each kind to climb out of the ground does not stall
+    if (lobbyState.time - (lobbyState.warmedAt ?? 0) > 1 && !lobbyState.warm) {
+      lobbyState.warmedAt = lobbyState.time;
+      lobbyState.warm = warmBodies();
+    }
+    if (lobbyModel) {
+      poseSoldier(lobbyModel.rig, { idle: true, gun: lobbyModel.gun, gripR: lobbyModel.gripR, gripL: lobbyModel.gripL }, lobbyState.time);
+    }
+    setListener(lobbyCam);
+    updateAudio(dt);
+    renderFrame(lobbyScene, lobbyCam, lobbyState);
     return;
   }
 
   if (game.running && !game.over) {
     game.time += dt;
 
+    // the coin road only counts time actually spent playing
+    addPlayTime(dt);
+
     if (player.alive) movePlayer(dt);
-    else if (game.dm) {
-      player.respawn -= dt;
-      $("respawn-in").textContent = Math.max(1, Math.ceil(player.respawn));
-      if (player.respawn <= 0) respawnPlayer();
+
+    updateZombies(dt);
+
+    /*
+     * Dropping in on wave 500 with fifty thousand points and no map open is
+     * not a start, it is an ambush — the doors are shut, nothing is on the
+     * walls and the crowd is already scaled. A run that skipped waves gets two
+     * minutes with the map to itself to spend what the skip paid for.
+     *
+     * It runs down before the spawn drip and gates it, so the clock is the one
+     * thing standing between you and the wave rather than a separate timer
+     * that something else might wait on.
+     */
+    if (game.prep > 0) {
+      game.prep = Math.max(0, game.prep - dt);
+      if (game.prep <= 0) {
+        banner(`WAVE ${game.wave}`, 2200);
+        sfx.waveClear?.();
+      }
+      syncHud();
     }
 
-    if (game.dm) {
-      updateBots(dt);
-    } else updateZombies(dt);
-
     // spawn drip
-    if (game.dm) {
-      // no waves in a free-for-all
+    if (game.prep > 0) {
+      // getting ready: nothing comes up out of the ground yet
     } else if (game.toSpawn > 0) {
       game.spawnTimer -= dt;
       // the detailed model costs more to draw, so fewer stand at once
@@ -7940,17 +7982,30 @@ function animate() {
         // paid for surviving it, and paid more for surviving a worse one
         const paid = game.diff.coins ?? COINS_PER_WAVE;
         earnCoins(paid);
-        refillEquipment();
         toast(`+25 HP · +${paid} COINS`);
         syncHud();
       } else {
         game.intermission -= dt;
-        if (game.intermission <= 0) startWave(game.wave + 1);
+        if (game.intermission <= 0) {
+          // wave 10001 is not a wave. It is the end of the game.
+          if (game.wave + 1 >= WIN_WAVE) winGame();
+          else startWave(game.wave + 1);
+        }
       }
     }
 
     // weapon timers
     game.cooldown = Math.max(0, game.cooldown - dt);
+    // the Wind Cannon's battery charges once you let go; run flat, it will
+    // not fire again until it is full
+    if ((game.heat ?? 0) > 0 && game.time - (game.windAt ?? 0) > 0.15) {
+      game.heat = Math.max(0, game.heat - dt * (curWeapon().wind?.cool ?? 0.25));
+      if (curWeapon().wind) syncHud();
+    }
+    if (game.overheat > 0 && (game.heat ?? 0) <= 0) {
+      game.overheat = 0;
+      if (curWeapon().wind) syncHud();
+    }
   game.knifeCd = Math.max(0, (game.knifeCd ?? 0) - dt);
     if (game.reloadTimer > 0) {
       game.reloadTimer -= dt;
@@ -7960,6 +8015,14 @@ function animate() {
       }
     }
 
+    // Auto Shoot, with either mode: the trigger pulls itself while a zombie is
+    // under the crosshair
+    const autoPull = inputPrefs.autoShoot && player.alive && sightOnZombie(dt);
+    // Auto Aim: a pull of the trigger — yours or Auto Shoot's — brings the
+    // sights up, and they stay a moment after it is let go so a run of taps
+    // does not bob on and off
+    if (inputPrefs.fireMode === "autoaim" && (game.triggerHeld || game.queued > 0 || autoPull)) autoAimLeft = AUTO_AIM_HOLD;
+
     // Banked clicks first: a tap that starts and ends between two frames
     // used to be dropped entirely, which felt like the gun not firing.
     while (game.queued > 0 && game.cooldown <= 0 && game.reloadTimer <= 0) {
@@ -7968,7 +8031,7 @@ function animate() {
     }
     // Holding the trigger keeps firing on every weapon, not just the auto
     // ones. Nothing about moving, sprinting or reloading blocks this.
-    if (game.triggerHeld && game.cooldown <= 0 && game.reloadTimer <= 0) fire();
+    if ((game.triggerHeld || autoPull) && game.cooldown <= 0 && game.reloadTimer <= 0) fire();
     game.queued = Math.min(game.queued, 2);
 
     // the rest of a burst fires itself
@@ -7982,33 +8045,33 @@ function animate() {
     }
 
     updateProjectiles(dt);
-    updateThrowables(dt);
+    updateHazards(dt);
     updateDrops(dt);
-    if (game.dm) {
-      updateSentries(dt);
-      updateHunters(dt);
-      updateGuardians(dt);
-      updateWarthog(dt);
-    }
-    if (!game.dm) {
-      updateBus(dt);
-      updateFog(dt);
-      updateGhosts(dt);
-      updateParts(dt);
-      updatePrisoner(dt);
-      if (turbineSockets[0]?.spin) turbineSockets[0].spin.rotation.y += dt * 9;
-    }
+    updateDropped(dt);
+    updateBus(dt);
+    updateFog(dt);
+    updateGhosts(dt);
+    updateParts(dt);
+    updatePrisoner(dt);
+    if (turbineSockets[0]?.spin) turbineSockets[0].spin.rotation.y += dt * 9;
     hudAcc += dt;
     if (hudAcc > 0.12) {
       hudAcc = 0;
       renderBonuses();
       updatePowerHud();
       updateBoxPrompt();
-      if (game.dm) renderScoreboard();
     }
 
-    // health regen after a lull
-    if (game.time - player.lastHit > 5 && player.hp < 100) {
+    /*
+     * Health regen after a lull.
+     *
+     * The gate was `hp < 100`, a literal, while the line under it topped up to
+     * `maxHp` — so Juggernaut doubled you to 200, and regen then stopped dead
+     * the moment you climbed back to 100. The second hundred could be lost and
+     * never recovered, which made the perk worth less the longer you held it.
+     * Both halves read maxHp now.
+     */
+    if (game.time - player.lastHit > 5 && player.hp < player.maxHp) {
       player.hp = Math.min(player.maxHp, player.hp + 7 * dt);
       syncHud();
     }
@@ -8019,10 +8082,9 @@ function animate() {
    * reloading, and a gun without sights never leaves the hip however hard the
    * button is held.
    */
-  const wantAim = aim.held && hasSights(curWeapon()) && game.reloadTimer <= 0 && !game.over;
-  // Quickdraw brings it up faster; an optic slower
-  const adsRate = 7 / (curWeapon().adsMul ?? 1);
-  aim.k = THREE.MathUtils.clamp(aim.k + (wantAim ? dt * adsRate : -dt * 9), 0, 1);
+  autoAimLeft = Math.max(0, autoAimLeft - dt);
+  const wantAim = (aim.held || autoAimLeft > 0) && hasSights(curWeapon()) && game.reloadTimer <= 0 && !game.over;
+  aim.k = THREE.MathUtils.clamp(aim.k + (wantAim ? dt * 7 : -dt * 9), 0, 1);
 
   const ease = aim.k * aim.k * (3 - 2 * aim.k); // gentle at both ends
   const wantFov = HIP_FOV * (1 - ease * (1 - zoomOf(curWeapon())));
@@ -8031,28 +8093,166 @@ function animate() {
     camera.updateProjectionMatrix();
   }
   ui.crosshair.classList.toggle("aiming", ease > 0.5);
-  if (touchMode) $("t-aim").classList.toggle("on", aim.held);
+  if (touchMode) {
+    $("t-aim").classList.toggle("on", aim.held);
+    $("t-crouch")?.classList.toggle("on", crouchHeld);
+  }
+
+  /*
+   * Down the sights, the mouse turns you half as far.
+   *
+   * Eased rather than switched, on the same curve as the zoom: the sights and
+   * the slowdown arrive together, so the picture does not lurch at the moment
+   * it narrows. Snapping the sensitivity on the frame the button goes down is
+   * exactly the jolt the eased zoom exists to avoid.
+   *
+   * Stored on `aim` as well because PointerLockControls only drives the mouse;
+   * touch does its own looking and reads this in the touchmove handler.
+   */
+  aim.sens = (1 - ease * 0.5) * inputPrefs.sens; // and the player's own setting on top
+  controls.pointerSpeed = aim.sens;
 
   // viewmodel sway + recoil (runs even when paused so it settles)
   game.recoil = Math.max(0, game.recoil - dt * 3.4);
   const vm = viewmodels[curSlot().id];
-  const reloadDip = game.reloadTimer > 0 ? 0.16 : 0;
-  // the gun comes in to the middle and back towards your eye as you sight it
+  const vmm = vmodels[curSlot().id];
+  // the hands do the reload now; the gun only dips a little while they do
+  const reloadDip = game.reloadTimer > 0 ? 0.04 : 0;
+  /*
+   * The gun comes in to the middle and up to your eye as you sight it — with
+   * its own sight line on the crosshair, which differs gun to gun: a red dot
+   * sits higher than iron sights, a scope higher again.
+   */
+  const sightY = vmm?.sightY ?? 0.035;
+  /*
+   * How far out the rear sight sits. It was 20 cm, which is about where an eye
+   * really is from a rifle's sight — but the picture is drawn at a wide 76°,
+   * and at that the trigger hand, a few centimetres behind the sight, was
+   * almost touching the lens and filled half the screen. Out here the sights
+   * still line up on the crosshair (they lie along the line of sight at any
+   * distance) and the gun and hands are a sensible size.
+   */
+  let adsZ = -ADS_EYE - (vmm?.sightZ ?? 0);
+  const grip = vmm ? gripOf(vmm) : null;
+  if (grip) {
+    const drop = sightY - grip.y; // under the line of sight, once it is on the crosshair
+    const out = -(adsZ + grip.z); // and in front of the eye
+    if (Math.atan2(drop, out) < ADS_HAND_ANGLE) adsZ = Math.min(adsZ, -ADS_HAND_OUT - grip.z);
+  }
   vm.position.set(
     0.26 * (1 - ease),
-    (-0.24 - reloadDip + Math.sin(player.bob) * 0.008) * (1 - ease * 0.7) - ease * 0.035,
-    -0.5 + game.recoil * 0.9 + ease * 0.16,
+    (-0.24 - reloadDip + Math.sin(player.bob) * 0.008) * (1 - ease) - sightY * ease,
+    -0.5 + (adsZ + 0.5) * ease + game.recoil * (0.9 - ease * 0.5),
   );
-  vm.rotation.set(game.recoil * 3.2 * (1 - ease * 0.5), game.reloadTimer > 0 ? 0.45 : 0, 0);
-  muzzleLight.intensity *= 0.72;
+  vm.rotation.set(game.recoil * 3.2 * (1 - ease * 0.6), game.reloadTimer > 0 ? 0.12 : 0, 0);
 
-  // fire never holds still: a flame that does is a traffic cone
-  for (const f of flames) {
-    f.phase += dt * 9;
-    const k = 0.82 + Math.sin(f.phase) * 0.1 + Math.sin(f.phase * 2.7) * 0.07;
-    f.group.scale.set(0.9 + Math.sin(f.phase * 1.9) * 0.08, k, 0.9 + Math.cos(f.phase * 2.3) * 0.08);
-    f.group.rotation.y = f.phase * 0.4;
+  /*
+   * The stab. Driven straight out, held an instant at full reach while the
+   * blade is in, then drawn back slower than it went in — which is the shape
+   * of the real motion and the reason it reads as a stab rather than a poke.
+   *
+   * This runs after the sway above on purpose: when the knife is the weapon in
+   * hand, `vm` is this same object and the sway has just written a resting
+   * pose into it. The thrust is meant to replace that pose, not be averaged
+   * with it.
+   */
+  if (game.stab > 0) {
+    const slash = game.stabKind === "slash";
+    const span = slash ? SLASH_TIME : STAB_TIME;
+    game.stab = Math.max(0, game.stab - dt);
+    const kv = viewmodels.knife;
+    const t = 1 - game.stab / span; // 0 as it leaves, 1 as it arrives home
+    const bob = Math.sin(player.bob) * 0.008;
+    const smooth = (v) => v * v * (3 - 2 * v);
+
+    if (slash) {
+      /*
+       * The cut: wound back across the body, then thrown through the target in
+       * one pass and allowed to follow through. It travels right to left and
+       * the blade turns over as it goes, so the edge leads — a slash with the
+       * flat of the blade forward is a slap.
+       */
+      const wind = t < 0.22 ? smooth(t / 0.22) : 1;
+      const cut = t < 0.22 ? 0 : smooth(Math.min(1, (t - 0.22) / 0.4));
+      const home = t < 0.62 ? 0 : smooth((t - 0.62) / 0.38);
+      const across = cut * (1 - home);
+      kv.position.set(
+        0.26 + wind * 0.2 - across * 0.78,
+        -0.24 + bob + wind * 0.12 - across * 0.2,
+        -0.5 - wind * 0.04 - across * 0.24,
+      );
+      kv.rotation.set(
+        wind * 0.2 - across * 0.35,
+        -wind * 0.5 + across * 1.5, // the swing itself
+        wind * 0.5 - across * 2.3, // and the blade rolling edge-first through it
+      );
+    } else {
+      /*
+       * The thrust: driven straight in, held there while you close on it, and
+       * dragged back out slower than it went in. The hold is the whole point —
+       * it is what makes it read as a knife buried in something rather than a
+       * jab at the air.
+       */
+      const reach =
+        t < 0.3
+          ? smooth(t / 0.3) // in
+          : t < 0.58
+            ? 1 // and stays in
+            : Math.max(0, 1 - smooth((t - 0.58) / 0.42)); // dragged back out
+      kv.position.set(
+        0.26 - reach * 0.19,
+        -0.24 + bob + reach * 0.08,
+        -0.5 - reach * 0.6,
+      );
+      // the wrist turns the point level and rolls it as it is pulled free
+      kv.rotation.set(-reach * 0.52, reach * 0.26, reach * 0.14);
+    }
   }
+
+  /*
+   * The hands and the gun's moving parts: the reload choreography (the mag
+   * out, a fresh one in, the slide or the bolt or the pump), the slide
+   * kicking back on every shot, an inspect, and the arms solved onto the
+   * grips of whichever weapon is out — the knife during an attack.
+   */
+  /*
+   * Down a scope the model would only show you the inside of its own tube,
+   * so once it is up to your eye the gun goes and the view through the
+   * glass takes over: a clear round field, a reticle, black round it.
+   */
+  const scoped = view.mode === 0 && !game.over && !!vmm?.scope && ease > 0.85 && !((game.stab ?? 0) > 0);
+  if (scoped !== wasScoped) {
+    wasScoped = scoped;
+    $("scope").classList.toggle("hidden", !scoped);
+    ui.crosshair.style.visibility = scoped ? "hidden" : "";
+    if (!scoped) syncViewmodels();
+  }
+  if (scoped) vm.visible = false;
+  const shownId = (game.stab ?? 0) > 0 ? "knife" : curSlot().id;
+  const shown = view.mode === 0 && !game.over && !scoped ? vmodels[shownId] : null;
+  fpArms.group.visible = !!shown;
+  if ((game.inspectT ?? -1) >= 0) {
+    game.inspectT += dt / 2.6;
+    if (game.inspectT >= 1 || game.reloadTimer > 0 || aim.held) game.inspectT = -1;
+  }
+  const runK = THREE.MathUtils.clamp((Math.hypot(player.vel.x, player.vel.z) - WALK_SPEED * 1.3) / (RUN_SPEED - WALK_SPEED * 1.3), 0, 1);
+  // the gun keeps the size it has at the hip, however far the sights zoom
+  const vmK = vmTan(viewCam.fov) / vmTan(HIP_FOV);
+  vmRoot.scale.set(vmK, vmK, 1);
+  animateWeapon(
+    shown,
+    fpArms,
+    {
+      reload: game.reloadTimer > 0 && game.reloadTotal > 0 ? 1 - game.reloadTimer / game.reloadTotal : -1,
+      fire: THREE.MathUtils.clamp(game.recoil / (curWeapon().recoil || 0.05), 0, 1),
+      inspect: game.inspectT ?? -1,
+      ads: ease,
+      sprint: runK,
+      time: game.time,
+      mag: curSlot().mag,
+    },
+    dt,
+  );
 
   /*
    * The dial in the corner, at 8 Hz — it is a canvas, not the game.
@@ -8068,25 +8268,6 @@ function animate() {
     drawMinimap();
   }
 
-  // effects
-  for (const p of blood) {
-    if (p.life <= 0) continue;
-    p.life -= dt;
-    p.vel.y -= 15 * dt;
-    p.mesh.position.addScaledVector(p.vel, dt);
-    if (p.mesh.position.y < 0.03) {
-      p.mesh.position.y = 0.03;
-      p.vel.set(0, 0, 0);
-    }
-    if (p.life <= 0) p.mesh.visible = false;
-  }
-
-  for (const t of tracers) {
-    if (t.life <= 0) continue;
-    t.life -= dt;
-    t.line.material.opacity = Math.max(0, t.life / 0.06) * 0.85;
-  }
-
   // fire flicker
   const f = game.time;
   fires.forEach((light, i) => {
@@ -8100,8 +8281,56 @@ function animate() {
     if (mb.glow) mb.glow.intensity = 2.2 + Math.sin(f * 3) * 0.5;
   }
 
-  if (composer) composer.render();
-  else renderer.render(scene, viewCam);
+  /*
+   * The frame. The sky rides with the camera, the shadow box follows you,
+   * and the post chain is told how far down the sights you are and how badly
+   * hurt — hurt enough and the world loses its edges and goes red at them.
+   */
+  sky.update(game.time, viewCam);
+  followShadow();
+  // one wind for the grass, the leaves and anything else that sways
+  wind.update(dt);
+  foliage?.update(dt, viewCam);
+  fx.update(dt, viewCam);
+  updateWindWaves(dt);
+  frameState.wind.set(wind.uniforms.uWind.value.x, wind.uniforms.uWind.value.y);
+  const hpFrac = player.maxHp > 0 ? player.hp / player.maxHp : 1;
+  const hurt = player.alive ? THREE.MathUtils.clamp((0.35 - hpFrac) / 0.35, 0, 1) : 0.6;
+  const sinceHit = game.time - (player.lastHit ?? -99);
+  frameState.time = game.time;
+  frameState.ads = ease;
+  frameState.hurt = hurt * (0.75 + 0.25 * Math.sin(game.time * 6));
+  frameState.damage = Math.max(0, 1 - sinceHit * 2.5) * 0.55 + hurt * 0.35;
+  frameState.motionBlur = !!gfx.motionBlur;
+  if (ease > 0.02) frameState.focus = focusDistance();
+  setListener(viewCam);
+  updateAudio(dt);
+  renderFrame(scene, viewCam, frameState);
+}
+
+/* Keep the shadow map's box centred on you, snapped to its own texels so it does not shimmer. */
+function followShadow() {
+  if (!moonLight) return;
+  const t = moonLight.target.position;
+  const texel = (moonLight.shadow.camera.right * 2) / moonLight.shadow.mapSize.x;
+  t.set(Math.round(player.pos.x / texel) * texel, 0, Math.round(player.pos.z / texel) * texel);
+  moonLight.position.copy(t).addScaledVector(sky.moonDir, 80);
+  moonLight.target.updateMatrixWorld();
+}
+
+/* How far away the thing in the middle of the sights is, for the depth of field. Checked a few times a second. */
+const focusRay = new THREE.Raycaster();
+const focusAt = new THREE.Vector2(0, 0);
+let focusNext = 0;
+let focusLast = 12;
+function focusDistance() {
+  if (game.time < focusNext) return focusLast;
+  focusNext = game.time + 0.12;
+  focusRay.setFromCamera(focusAt, camera);
+  focusRay.far = 120;
+  const hit = focusRay.intersectObjects(hitboxes, false)[0] ?? focusRay.intersectObjects(blockers, false)[0];
+  focusLast = hit ? THREE.MathUtils.clamp(hit.distance, 1.5, 120) : 60;
+  return focusLast;
 }
 
 let loopFailed = false;
@@ -8121,16 +8350,31 @@ addEventListener("keydown", (e) => {
   keys.add(e.code);
   if (!game.running) return;
   if (e.code === "KeyR") startReload();
+  // turn the gun over and look at it
+  if (e.code === "KeyI" && game.reloadTimer <= 0 && !(game.stab > 0)) game.inspectT = 0;
   // double-tap W to break into a run
   if (e.code === "KeyW" && !e.repeat) {
     if (game.time - lastWPress < DOUBLE_TAP) isRunning = true;
     lastWPress = game.time;
     wHeldSince = game.time;
   }
-  if (e.code === "Digit1") switchWeapon(0);
-  if (e.code === "Digit2") switchWeapon(1);
-  if (e.code === "Digit3") switchWeapon(2);
+  /*
+   * 1 to 9 reach the first nine slots and 0 reaches the tenth, the way a
+   * number row runs. switchWeapon already refuses an index that is not there,
+   * so pressing 7 while carrying three does nothing rather than breaking.
+   */
+  if (/^Digit[0-9]$/.test(e.code)) {
+    const n = Number(e.code.slice(5));
+    switchWeapon(n === 0 ? 9 : n - 1);
+  }
   if (e.code === "KeyE") activatePower();
+  if (e.code === "KeyB" && game.prep > 0) {
+    game.prep = 0;
+    banner(`WAVE ${game.wave}`, 2200);
+    toast("HERE THEY COME");
+    syncHud();
+  }
+  if (e.code === "KeyV") dropWeapon();
   if (e.code === "KeyF") useBox();
   /*
    * Q knifes with whatever you are holding. The knife is not something you
@@ -8150,9 +8394,6 @@ addEventListener("keydown", (e) => {
       toast(VIEWS[view.mode].name.toUpperCase());
     }
   }
-  if (e.code === "KeyG") useStreak();
-  if (e.code === "KeyZ") throwEquipment(true);
-  if (e.code === "KeyX") throwEquipment(false);
   if (e.code === "Space" && player.grounded) {
     crouching = false; // you cannot jump from a sit
     player.vy = 7.2;
@@ -8253,7 +8494,7 @@ controls.addEventListener("unlock", () => {
   game.running = false;
   keys.clear();
   game.triggerHeld = false;
-  ui.pause.classList.remove("hidden");
+  showPause();
 });
 
 // ── main screen ──────────────────────────────────────────────────
@@ -8263,102 +8504,79 @@ const lobbyCam = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 
 lobbyCam.position.set(0, 1.45, 5);
 lobbyCam.lookAt(0, 1.05, 0);
 
-// The four materials a skin repaints. Shared by every piece of the model.
-const skinMats = {
-  skin: new THREE.MeshLambertMaterial({ color: 0xc7a887 }),
-  primary: new THREE.MeshLambertMaterial({ color: 0x35506e }),
-  secondary: new THREE.MeshLambertMaterial({ color: 0x2c3340 }),
-  accent: new THREE.MeshLambertMaterial({ color: 0x1e2028 }),
-};
-
-const gearParts = {}; // optional worn pieces, shown per skin
-
+/*
+ * The figure on the main screen: the same sculpted operator as everywhere
+ * else, wearing the equipped skin and its gear, breathing and shifting its
+ * weight on a lit dais. Lit like a product shot — a cool key, a warm rim from
+ * behind, and the glow of the dais from below — and drawn through the same
+ * post chain as the game, so the main screen is a fair picture of it.
+ */
 const lobbyGuy = new THREE.Group();
+let lobbyModel = null;
 {
-  lobbyScene.add(new THREE.HemisphereLight(0x5878a8, 0x0a0d14, 1));
-  const key = new THREE.DirectionalLight(0xdce8ff, 1.2);
-  key.position.set(3, 6, 4);
+  lobbyScene.add(new THREE.HemisphereLight(0x4a6088, 0x0a0d14, 0.45));
+  const key = new THREE.DirectionalLight(0xdce8ff, 2.6);
+  key.position.set(2.6, 5.5, 4.2);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  Object.assign(key.shadow.camera, { left: -2.5, right: 2.5, top: 3, bottom: -1, near: 1, far: 15 });
+  key.shadow.bias = -0.0005;
+  key.shadow.normalBias = 0.02;
   lobbyScene.add(key);
-  const rim = new THREE.PointLight(0x7fd1b9, 3, 14, 2);
-  rim.position.set(-2.6, 2.2, -2.2);
-  lobbyScene.add(rim);
+  const rim = new THREE.SpotLight(0xffa86a, 28, 12, 0.7, 0.6, 2);
+  rim.position.set(-2.4, 3.2, -2.6);
+  rim.target.position.set(0, 1.2, 0);
+  lobbyScene.add(rim, rim.target);
+  const teal = new THREE.PointLight(0x5fe0c0, 6, 9, 2);
+  teal.position.set(2.2, 0.6, -1.4);
+  lobbyScene.add(teal);
+
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(14, 48),
+    new THREE.MeshStandardMaterial({ color: 0x0c1018, roughness: 0.32, metalness: 0.2 }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  lobbyScene.add(floor);
 
   const dais = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.15, 1.32, 0.18, 32),
-    new THREE.MeshStandardMaterial({ color: 0x2a3550, roughness: 0.6 }),
+    new THREE.CylinderGeometry(1.15, 1.28, 0.18, 64),
+    new THREE.MeshStandardMaterial({ color: 0x2a3550, roughness: 0.45, metalness: 0.55 }),
   );
   dais.position.y = 0.09;
+  dais.receiveShadow = true;
   lobbyScene.add(dais);
-
-  const M = skinMats;
-  for (const [w, h, d, x, y, z, m] of [
-    [0.64, 0.95, 0.36, 0, 1.08, 0, M.primary], // torso
-    [0.66, 0.14, 0.38, 0, 0.62, 0, M.accent], // belt
-    [0.34, 0.36, 0.32, 0, 1.74, 0.02, M.skin], // head
-    [0.36, 0.11, 0.34, 0, 1.92, 0.01, M.secondary], // hair
-    [0.17, 0.5, 0.17, -0.41, 1.32, 0, M.primary], // sleeves
-    [0.17, 0.5, 0.17, 0.41, 1.32, 0, M.primary],
-    [0.15, 0.34, 0.15, -0.41, 0.92, 0, M.skin], // forearms
-    [0.15, 0.34, 0.15, 0.41, 0.92, 0, M.skin],
-    [0.16, 0.12, 0.2, -0.41, 0.7, 0.02, M.accent], // gloves
-    [0.16, 0.12, 0.2, 0.41, 0.7, 0.02, M.accent],
-    [0.22, 0.62, 0.22, -0.17, 0.5, 0, M.secondary], // legs
-    [0.22, 0.62, 0.22, 0.17, 0.5, 0, M.secondary],
-    [0.21, 0.16, 0.31, -0.17, 0.11, 0.05, M.accent], // boots
-    [0.21, 0.16, 0.31, 0.17, 0.11, 0.05, M.accent],
-  ]) {
-    lobbyGuy.add(part(w, h, d, x, y, z, m));
-  }
-
-  // Worn gear. A skin turns on whichever pieces it is issued, so the
-  // silhouette changes, not just the colours.
-  const gear = (name, specs) => {
-    const grp = new THREE.Group();
-    for (const [w, h, d, x, y, z, m] of specs) grp.add(part(w, h, d, x, y, z, m));
-    grp.visible = false;
-    lobbyGuy.add(grp);
-    gearParts[name] = grp;
-  };
-
-  gear("helmet", [
-    [0.41, 0.27, 0.39, 0, 1.94, 0.01, M.accent],
-    [0.43, 0.06, 0.12, 0, 1.86, 0.2, M.accent],
-  ]);
-  gear("hood", [
-    [0.48, 0.46, 0.46, 0, 1.83, -0.07, M.primary],
-    [0.32, 0.22, 0.16, 0, 1.6, -0.26, M.primary],
-  ]);
-  gear("mask", [[0.35, 0.17, 0.12, 0, 1.65, 0.16, M.accent]]);
-  gear("goggles", [
-    [0.39, 0.1, 0.09, 0, 1.81, 0.18, M.accent],
-    [0.12, 0.12, 0.06, -0.13, 1.81, 0.21, M.secondary],
-    [0.12, 0.12, 0.06, 0.13, 1.81, 0.21, M.secondary],
-  ]);
-  gear("pauldrons", [
-    [0.22, 0.18, 0.36, -0.43, 1.56, 0, M.accent],
-    [0.22, 0.18, 0.36, 0.43, 1.56, 0, M.accent],
-  ]);
-  gear("pack", [
-    [0.45, 0.52, 0.26, 0, 1.2, -0.31, M.secondary],
-    [0.51, 0.09, 0.28, 0, 0.99, -0.31, M.accent],
-  ]);
-  gear("cape", [[0.7, 1.2, 0.08, 0, 0.98, -0.25, M.primary]]);
-  gear("coat", [
-    [0.72, 0.58, 0.44, 0, 0.4, 0, M.primary],
-    [0.3, 0.34, 0.46, -0.22, 0.16, 0, M.primary],
-    [0.3, 0.34, 0.46, 0.22, 0.16, 0, M.primary],
-  ]);
-  gear("plate", [
-    [0.62, 0.52, 0.12, 0, 1.18, 0.2, M.accent],
-    [0.26, 0.15, 0.09, 0, 1.45, 0.23, M.accent],
-  ]);
-  gear("scarf", [
-    [0.44, 0.15, 0.42, 0, 1.57, 0.02, M.accent],
-    [0.17, 0.36, 0.09, 0.13, 1.4, 0.2, M.accent],
-  ]);
+  // a lit ring round its edge, bright enough to bloom
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.2, 0.012, 8, 96),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0x5fe0c0).multiplyScalar(3) }),
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.17;
+  lobbyScene.add(ring);
 
   lobbyGuy.position.y = 0.18;
   lobbyScene.add(lobbyGuy);
+}
+
+/* Built on first use, from whichever skin is equipped then. */
+/*
+ * Built on the first frame rather than while the page loads: sculpting a body
+ * takes a moment, and doing it during start-up held the first paint back long
+ * enough on a slow tablet to trip the boot watchdog.
+ */
+let lobbySkin = null;
+function lobbyFigure(s) {
+  lobbySkin = s;
+  if (!lobbyModel) return null;
+  applyLook(lobbyModel.rig, soldierLook(s));
+  dressGear(lobbyModel.rig, s);
+  return lobbyModel;
+}
+function ensureLobbyFigure() {
+  if (lobbyModel || !lobbySkin) return;
+  lobbyModel = buildSoldier(lobbySkin.primary ?? 0x35506e, lobbySkin);
+  lobbyGuy.add(lobbyModel.group);
 }
 
 /* ── skins, powers and the store ─────────────────────────────── */
@@ -8366,21 +8584,10 @@ const lobbyGuy = new THREE.Group();
 const hex6 = (n) => `#${n.toString(16).padStart(6, "0")}`;
 
 function applySkin(s) {
-  skinMats.skin.color.setHex(s.skin);
-  skinMats.primary.color.setHex(s.primary);
-  skinMats.secondary.color.setHex(s.secondary);
-  skinMats.accent.color.setHex(s.accent);
-
-  // the rarer outfits carry their own light
-  for (const m of Object.values(skinMats)) m.emissive.setHex(0x000000);
-  if (s.glow) {
-    skinMats.primary.emissive.setHex(s.glow);
-    skinMats.accent.emissive.setHex(s.glow);
-  }
-
-  for (const name of Object.keys(gearParts)) {
-    gearParts[name].visible = s.gear.includes(name);
-  }
+  // the figure on the main screen wears it, gear and all
+  lobbyFigure(s);
+  // and so do the arms you see in first person
+  setArmsLook({ skin: s.skin, sleeve: s.primary, glove: s.accent ?? null, accent: s.secondary ?? null, glow: s.glow || null });
 }
 
 let previewed = skinById(wallet.equipped);
@@ -8389,7 +8596,24 @@ function renderSkinList() {
   $("coin-count").textContent = wallet.coins;
   $("skins-list").innerHTML = RARITIES.map((r) => {
     const list = SKINS.filter((s) => s.rarity === r.id);
-    const price = r.currency === "aed" ? `${r.cost} AED` : `${r.cost}`;
+    /*
+     * The row heading quotes one price for the whole rarity, so it may only
+     * show a discount when every skin in the row really is at that price —
+     * true of a percentage-off day, false of a named-skin day, which discounts
+     * exactly one. Quoting the named skin's price across the row would promise
+     * a cut on skins that are still full price.
+     */
+    const prices = list.map(priceOfSkin);
+    const uniform = prices.length > 0 && prices.every((p) => p === prices[0]);
+    const rowPrice = uniform ? prices[0] : r.cost;
+    const cheaper = r.currency === "coins" && rowPrice < r.cost;
+    const price = r.currency === "aed"
+      ? rowPrice < r.cost
+        ? `<s>${r.cost}</s> ${formatAed(rowPrice)} AED`
+        : `${r.cost} AED`
+      : cheaper
+        ? `<s>${r.cost}</s> ${rowPrice}`
+        : `${r.cost}`;
     return `
       <div class="rar-row" style="--r:${r.colour}">
         <div class="rar-name">${r.label} — ${price}${r.currency === "coins" ? " COINS" : ""}</div>
@@ -8397,13 +8621,16 @@ function renderSkinList() {
           ${list
             .map((s) => {
               const have = owns(s.id);
+              const deal = r.currency === "coins" && isDiscounted(s);
               const tag = wallet.equipped === s.id
                 ? "EQUIPPED"
                 : have
                   ? "OWNED"
                   : r.currency === "aed"
-                    ? `${r.cost} AED`
-                    : `${r.cost}`;
+                    ? `${formatAed(priceOfSkin(s))} AED`
+                    : deal
+                      ? `<s>${r.cost}</s> ${priceOfSkin(s)}`
+                      : `${r.cost}`;
               return `
               <button class="skin ${previewed.id === s.id ? "on" : ""} ${have ? "" : "locked"}"
                       data-skin="${s.id}">
@@ -8431,15 +8658,26 @@ function renderSkinDetail() {
   const equipped = wallet.equipped === s.id;
   const realMoney = r.currency === "aed";
 
+  /*
+   * The button has to quote today's price, not the rarity's, or you are told
+   * one number and charged another — and the disabled state has to be worked
+   * out from the same number, or a skin you can afford at the offer price sits
+   * there greyed out.
+   */
+  const price = priceOfSkin(s);
+  const gift = have ? null : bogoGiftFor(s);
+
   const action = equipped
     ? "EQUIPPED"
     : have
       ? "EQUIP"
       : realMoney
-        ? `BUY — ${r.cost} AED`
-        : `BUY — ${r.cost} COINS`;
+        ? `BUY — ${formatAed(price)} AED`
+        : price < r.cost
+          ? `BUY — ${price} COINS (WAS ${r.cost})`
+          : `BUY — ${price} COINS`;
 
-  const affordable = have || (!realMoney && wallet.coins >= r.cost);
+  const affordable = have || (!realMoney && wallet.coins >= price);
 
   $("skins-detail").innerHTML = `
     <div style="--r:${r.colour}">
@@ -8463,19 +8701,28 @@ function renderSkinDetail() {
     </div>
 
     ${
+      gift
+        ? `<div class="det-note">Today's offer: buy this and <b>${gift.name}</b>
+             (${rarityOf(gift.rarity).label}) comes with it, free. It is added as
+             soon as you buy — there is nothing to claim.</div>`
+        : ""
+    }
+
+    ${
       realMoney && !have
-        ? `<div class="det-note warn">Real-money purchases need a payment provider and a
-             server to verify them. This build is a static page, so ${r.label} skins
-             cannot be bought yet — the price is what they would cost.</div>`
+        ? `<div class="det-note ${payBlockedBecause() ? "warn" : ""}">${
+            payBlockedBecause() ??
+            "Paid through Stripe. The skin is yours the moment Stripe confirms the payment — never before."
+          }</div>`
         : !have && !affordable
-          ? `<div class="det-note">You need ${r.cost - wallet.coins} more coins.
+          ? `<div class="det-note">You need ${price - wallet.coins} more coins.
              You earn 5 to 25 coins a wave, depending on the difficulty.</div>`
           : ""
     }
 
     <button class="det-buy ${have ? "owned" : ""}" style="--r:${r.colour}"
-            data-act="${equipped ? "" : have ? "equip" : "buy"}"
-            ${equipped || (!have && !affordable) ? "disabled" : ""}>${action}</button>`;
+            data-act="${equipped ? "" : have ? "equip" : realMoney ? "pay" : "buy"}"
+            ${equipped || (!have && !affordable && !realMoney) ? "disabled" : ""}>${action}</button>`;
 }
 
 function renderStore() {
@@ -8514,13 +8761,19 @@ $("skins-detail").addEventListener("click", (e) => {
   if (!el || el.disabled) return;
 
   if (el.dataset.act === "buy") {
+    // asked before the purchase, because buying is what makes it no longer due
+    const gift = bogoGiftFor(previewed);
     const result = buy(previewed);
     if (result === "ok") {
       equip(previewed);
       sfx.unlock();
+      if (gift) toast(`${gift.name.toUpperCase()} CAME WITH IT — FREE`);
     } else {
       sfx.dryFire();
     }
+  } else if (el.dataset.act === "pay") {
+    // a money skin: Stripe, and the server decides — tryBuy says why if it cannot
+    void tryBuy(previewed.rarity, previewed.name.toUpperCase(), { skinId: previewed.id });
   } else if (el.dataset.act === "equip") {
     equip(previewed);
     sfx.unlock();
@@ -8582,11 +8835,16 @@ function redeem() {
 
   if (entry === tidy(REDEEM_CODE)) {
     const n = redeemCode();
-    grantUnlimited();
+    // one place decides what the code gives, so the toggle and this agree
+    syncCodeTokens();
     renderShopButton();
+    renderStarterButton();
     renderCodeBox();
     // it grants tokens too, and said nothing about them, so nobody knew
-    codeMessage(`ALL ${n} SKINS UNLOCKED · UNLIMITED TOKENS`, true);
+    codeMessage(
+      `ALL ${n} SKINS UNLOCKED · UNLIMITED TOKENS · ${formatRevives(maxRevives())} REVIVES A GAME · EVERY STARTER WEAPON`,
+      true,
+    );
     sfx.unlock();
     if (!$("skins").classList.contains("hidden")) renderStore();
   } else {
@@ -8601,6 +8859,7 @@ $("code-box").addEventListener("click", (e) => {
   if (e.target.closest("#code-toggle")) {
     setCodeActive(!wallet.code.active);
     syncCodeTokens();
+    renderStarterButton();
     renderCodeBox();
     codeMessage(
       wallet.code.active ? "CODE ON — EVERYTHING UNLOCKED" : "CODE OFF — BOUGHT SKINS ONLY",
@@ -8640,33 +8899,240 @@ function renderAccount() {
   }
 }
 
+/*
+ * Which profile has been asked about, so deleting one takes two taps. Declared
+ * up here with the other sign-in state rather than beside the code that uses
+ * it: `openSignIn` reads it, and this file has lost five features to a const
+ * declared below the thing that reads it.
+ */
+let armedDelete = null;
+
+/*
+ * Remembered so the sign-in is offered once, not on every load.
+ *
+ * Versioned, and bumped when the panel changed: the first cut of this was
+ * drawn underneath the device question and nobody ever saw it, so everybody
+ * who "declined" had in fact declined something invisible. They get one more
+ * chance to see it.
+ */
+const ASKED_KEY = "outbreak:askedSignIn.v2";
+
+/*
+ * The device question waits its turn. It is asked at the bottom of this file,
+ * which runs after the sign-in is opened, and at a higher z-index — so left
+ * alone the two stack and the wrong one wins. Held back here and asked once
+ * the sign-in is out of the way.
+ */
+let devicePending = false;
+
+function askDeviceIfPending() {
+  if (!devicePending) return;
+  devicePending = false;
+  askDevice();
+}
+
+/** Close the sign-in, whichever way it was finished, and move on. */
+function closeSignIn() {
+  $("signin").classList.add("hidden");
+  askDeviceIfPending();
+}
+
 function openSignIn() {
+  /*
+   * Each saved address, with its own delete. Deleting asks first — it throws
+   * away a save that cannot be got back, and a stray tap next to the name you
+   * meant to pick would be an expensive way to find that out. `armedDelete`
+   * holds which one has been asked about.
+   */
   const list = profiles();
   $("profile-list").innerHTML = list.length
     ? `<div style="width:100%;font-size:9px;letter-spacing:3px;opacity:.4;margin-bottom:4px">
          EXISTING PROFILES</div>` +
-      list.map((n) => `<button class="profile-chip" data-profile="${n}">${n}</button>`).join("")
+      list
+        .map(
+          (n) => `<span class="profile-row">
+            <button class="profile-chip" data-profile="${n}">${n}</button>
+            <button class="profile-del ${armedDelete === n ? "armed" : ""}" data-del="${n}"
+                    title="Delete this profile and its save">${
+                      armedDelete === n ? "DELETE?" : "✕"
+                    }</button>
+          </span>`,
+        )
+        .join("")
     : "";
+  /*
+   * Say plainly what signing in does and does not do. However you sign in —
+   * Google, Apple or an address — the save lives in this browser, because
+   * following you to another device needs a server and a database and this
+   * game is a static page. A sign-in button that implies otherwise is worse
+   * than no button.
+   */
   $("signin-note").textContent =
-    "This is a save slot in this browser, not an online account — there is no " +
+    "However you sign in, your progress is saved in this browser — there is no " +
     "server behind the game yet, so it will not follow you to another device.";
   $("name-input").value = "";
+  $("pass-input").value = "";
+
+  // a provider that has not been set up says so on the button itself
+  for (const [id, provider] of [["google-btn", "google"], ["apple-btn", "apple"]]) {
+    const btn = $(id);
+    if (!btn) continue;
+    const missing = missingFor(provider);
+    btn.disabled = missing !== null;
+    btn.title = missing ?? "";
+  }
+
   $("signin").classList.remove("hidden");
   $("name-input").focus();
+}
+
+/** One place to finish a sign-in, whichever of the three got us here. */
+async function ssoSignIn(provider) {
+  const missing = missingFor(provider);
+  if (missing) {
+    sfx.dryFire();
+    $("signin-note").textContent = missing;
+    return;
+  }
+  try {
+    const acct = provider === "google" ? await signInWithGoogle() : await signInWithApple();
+    doSignIn(slotNameFor(acct));
+  } catch (err) {
+    sfx.dryFire();
+    const why = String(err?.message ?? "");
+    $("signin-note").textContent =
+      why === "dismissed"
+        ? "That was closed before it finished. Try again, or use an email."
+        : why === "offline"
+          ? "Could not reach the sign-in service. Check your connection, or use an email."
+          : "That did not complete. Try again, or use an email.";
+  }
+}
+
+/*
+ * Signing in with an address, which now needs a password.
+ *
+ * A new address sets one; a returning one has to match it. Google and Apple
+ * skip all of this and go straight to `doSignIn` — the provider has already
+ * said who you are, and asking for a second password on top would be asking
+ * you to remember something for no benefit.
+ */
+async function emailSignIn(rawEmail, rawPass) {
+  const email = String(rawEmail ?? "").trim();
+  const pass = String(rawPass ?? "");
+  const note = $("signin-note");
+
+  if (!email) {
+    sfx.dryFire();
+    note.textContent = "Type an email address, or use Google or Apple.";
+    return;
+  }
+
+  const known = profileExists(email) || hasPassword(email);
+
+  if (!known) {
+    if (pass.length < MIN_PASSWORD) {
+      sfx.dryFire();
+      note.textContent = `New here — pick a password of at least ${MIN_PASSWORD} characters so nobody else can use this address.`;
+      return;
+    }
+    await setPassword(email, pass);
+    doSignIn(email);
+    toast("ACCOUNT CREATED");
+    void linkServer(email, pass);
+    return;
+  }
+
+  /*
+   * A profile made before passwords existed has none, and checkPassword lets
+   * anything open it. Rather than leave it open for good, the first password
+   * typed into it becomes its password.
+   */
+  if (!hasPassword(email)) {
+    if (pass.length >= MIN_PASSWORD) await setPassword(email, pass);
+    doSignIn(email);
+    void linkServer(email, pass);
+    return;
+  }
+
+  if (!(await checkPassword(email, pass))) {
+    sfx.dryFire();
+    note.textContent = "That password does not match this address.";
+    $("pass-input").value = "";
+    $("pass-input").focus();
+    return;
+  }
+  doSignIn(email);
+  void linkServer(email, pass);
+}
+
+/*
+ * With a payment server configured, the same name and password open the
+ * account there too — a purchase needs an account to land on — and anything
+ * already bought comes down at once. With none configured this does nothing.
+ */
+async function linkServer(email, pass) {
+  if (!paymentsConfigured() || pass.length < MIN_PASSWORD) return;
+  const err = await connectAccount(email, pass);
+  if (err) toast(err.toUpperCase());
+  else void syncPurchases();
+}
+
+/** Ask the server what has been bought and lay it onto this device. */
+async function syncPurchases(retries = 0) {
+  if (!paymentsConfigured()) return;
+  const got = applyPurchases(await claimPurchases());
+  if (got.length) {
+    toast("PURCHASE RECEIVED — THANK YOU");
+    syncCodeTokens();
+    renderShopButton();
+    renderStarterButton();
+    renderAccount();
+  } else if (retries > 0) {
+    // Stripe's webhook can land a moment after the player is sent back
+    setTimeout(() => void syncPurchases(retries - 1), 3000);
+  }
 }
 
 function doSignIn(name) {
   if (!signIn(name)) return;
 
+  // the shop, the bank and the starter guns belong to the account too, so
+  // they are swapped with the wallet
+  reloadShop();
+  reloadBank();
+  reloadStarter();
   if (profileExists(account.name)) {
     reloadWallet(); // returning player: load what they had
   } else {
     keepCurrentProgress(); // new profile keeps whatever this guest earned
   }
 
-  $("signin").classList.add("hidden");
+  closeSignIn();
   renderAccount();
   renderCodeBox();
+  /*
+   * The code's grants are per-account too — it lives in the wallet — so they
+   * are re-applied to the shop that was just loaded. Then the buttons, which
+   * show the token count and whether a daily is waiting, and both would
+   * otherwise still read the account you signed out of.
+   */
+  syncCodeTokens();
+
+  /*
+   * A present for turning up. Once per account, and after the wallet has been
+   * loaded — handing it over first would write it into the guest wallet and
+   * then have it overwritten by the profile being read in.
+   */
+  const welcome = claimWelcome();
+  if (welcome > 0) {
+    earnCoins(welcome);
+    banner("WELCOME", 2600);
+    toast(`+${welcome} COINS TO START YOU OFF`);
+  }
+
+  renderShopButton();
+  renderStarterButton();
   applySkin(skinById(wallet.equipped));
   if (!$("skins").classList.contains("hidden")) renderStore();
 }
@@ -8676,6 +9142,12 @@ $("account-box").addEventListener("click", (e) => {
   if (e.target.closest("#signout-btn")) {
     signOut();
     resetWallet(); // the guest left behind starts clean
+    reloadShop(); // and gets the device shop back, not the account's
+    reloadBank();
+    reloadStarter();
+    syncCodeTokens();
+    renderShopButton();
+    renderStarterButton();
     renderAccount();
     renderCodeBox();
     applySkin(skinById(wallet.equipped));
@@ -8684,115 +9156,105 @@ $("account-box").addEventListener("click", (e) => {
 });
 
 $("signin").addEventListener("click", (e) => {
+  const del = e.target.closest("button[data-del]");
+  if (del) {
+    const who = del.dataset.del;
+    const arming = armedDelete !== who;
+    if (arming) {
+      // first tap only arms it, so nothing is lost to a mis-tap
+      armedDelete = who;
+      sfx.dryFire();
+    } else {
+      deleteProfile(who);
+      armedDelete = null;
+      sfx.swap?.();
+      renderAccount();
+    }
+    /*
+     * Redraw first, THEN write the message. openSignIn resets the note to the
+     * standard "saved in this browser" line, so setting it beforehand put the
+     * warning on screen for no frames at all — the confirmation nobody could
+     * read is the same as no confirmation.
+     */
+    openSignIn();
+    $("signin-note").textContent = arming
+      ? `Tap again to delete ${who} and everything saved under it. This cannot be undone.`
+      : `${who} deleted.`;
+    return;
+  }
+
   const chip = e.target.closest("button[data-profile]");
-  if (chip) return doSignIn(chip.dataset.profile);
-  if (e.target.closest("#signin-go")) return doSignIn($("name-input").value);
-  if (e.target.closest("#signin-cancel")) $("signin").classList.add("hidden");
+  if (chip) {
+    // a chip fills the address in; the password still has to be typed
+    $("name-input").value = chip.dataset.profile;
+    $("pass-input").focus();
+    return;
+  }
+  if (e.target.closest("#google-btn")) return void ssoSignIn("google");
+  if (e.target.closest("#apple-btn")) return void ssoSignIn("apple");
+  if (e.target.closest("#signin-go")) {
+    void emailSignIn($("name-input").value, $("pass-input").value);
+    return;
+  }
+  if (e.target.closest("#signin-cancel")) {
+    // chose to stay a guest: do not ask again every time the page loads
+    try {
+      localStorage.setItem(ASKED_KEY, "1");
+    } catch {
+      /* storage unavailable */
+    }
+    closeSignIn();
+  }
 });
 
 $("signin").addEventListener("keydown", (e) => {
   e.stopPropagation();
-  if (e.key === "Enter") doSignIn($("name-input").value);
-  if (e.key === "Escape") $("signin").classList.add("hidden");
+  if (e.key === "Enter") void emailSignIn($("name-input").value, $("pass-input").value);
+  if (e.key === "Escape") closeSignIn();
 });
 $("signin").addEventListener("keyup", (e) => e.stopPropagation());
 
 renderAccount();
 
+/*
+ * Offered once, on the first visit.
+ *
+ * Asked every load it would be nagging, so taking "play as guest" is
+ * remembered — and so is signing in, since `restoreLast` will have put the
+ * name back before this runs. Either way the SIGN IN button on the main
+ * screen is still there for anyone who changes their mind.
+ */
+if (!signedIn() && localStorage.getItem(ASKED_KEY) !== "1") {
+  try {
+    localStorage.setItem(ASKED_KEY, "1");
+  } catch {
+    /* storage unavailable — it will simply ask again next time */
+  }
+  openSignIn();
+}
+
 applySkin(skinById(wallet.equipped));
 
 
 let inLobby = true;
-let panelKind = null; // null | "settings" | "party"
-let joinOpen = false; // the code field inside the party panel
-
-function partyHtml() {
-  if (!party.code) {
-    return `
-      <div class="panel-label">PARTY</div>
-      <div class="opt-grid" style="grid-template-columns:1fr 1fr">
-        <button class="opt" data-party="create">
-          <span class="t">CREATE</span>
-          <span class="d">Start a party and get a five digit code to share.</span>
-        </button>
-        <button class="opt ${joinOpen ? "on" : ""}" data-party="join">
-          <span class="t">JOIN</span>
-          <span class="d">Enter someone else's code.</span>
-        </button>
-      </div>
-
-      ${
-        joinOpen
-          ? `<div class="code-row" style="margin-top:12px">
-               <input id="party-code" type="text" inputmode="numeric" maxlength="5"
-                      placeholder="00000" autocomplete="off" />
-               <button data-party="submit">JOIN</button>
-             </div>`
-          : ""
-      }
-
-      ${party.message ? `<div class="det-note warn" style="margin-top:10px">${party.message}</div>` : ""}
-
-      <div class="det-note" style="margin-top:14px">
-        There is no game server behind this, so a party cannot reach another
-        person's computer. It does work between tabs of this browser — create
-        here, open a second tab and join with the code.
-      </div>`;
-  }
-
-  return `
-    <div class="panel-label">PARTY CODE</div>
-    <div class="party-code">${party.code}</div>
-
-    <div class="panel-label" style="margin-top:14px">
-      MEMBERS — ${party.members.length}/4
-    </div>
-    <div class="member-list">
-      ${party.members
-        .map((m) => {
-          const isHost = party.members[0] === m;
-          const me = m === party.me;
-          return `<div class="member">
-              <span>${m}${isHost ? " · HOST" : ""}${me ? " · YOU" : ""}</span>
-              ${
-                party.host && !me
-                  ? `<button class="kick" data-kick="${m}">KICK</button>`
-                  : ""
-              }
-            </div>`;
-        })
-        .join("")}
-    </div>
-
-    ${party.message ? `<div class="det-note warn" style="margin-top:10px">${party.message}</div>` : ""}
-
-    <div class="nav" style="margin-top:16px">
-      <button class="ghost" data-party="leave">
-        ${party.host ? "DISBAND PARTY" : "LEAVE PARTY"}
-      </button>
-    </div>`;
-}
+let panelKind = null; // null | "settings"
 
 function renderPanel() {
-  ui.settingsSub.textContent = `Zombies · ${mapById(game.mapId).name} · ${game.diff.label}`;
-  $("party-sub").textContent = party.code
-    ? `Code ${party.code} · ${party.members.length}/4`
-    : "Not in a party";
+  const from = game.startWaveAt ?? 1;
+  const assists = [inputPrefs.fireMode === "autoaim" && "Auto Aim", inputPrefs.autoShoot && "Auto Shoot"].filter(Boolean);
+  ui.settingsSub.textContent =
+    `Zombies · ${mapById(game.mapId).name} · ${game.diff.label}` +
+    (from > 1 ? ` · from wave ${from}` : "") +
+    (assists.length ? ` · ${assists.join(" + ")}` : "");
 
   ui.lobbyPanel.classList.toggle("hidden", !panelKind);
   $("settings-btn").classList.toggle("on", panelKind === "settings");
-  $("party-btn").classList.toggle("on", panelKind === "party");
   if (!panelKind) return;
-
-  if (panelKind === "party") {
-    ui.lobbyPanel.innerHTML = partyHtml();
-    return;
-  }
 
   ui.lobbyPanel.innerHTML = `
     <div class="panel-label">MAP</div>
     <div class="opt-grid">
-      ${(onMpSide ? MP_MAPS : ZOMBIE_MAPS).map(
+      ${ZOMBIE_MAPS.map(
         (m) => `<button class="opt ${m.id === game.mapId ? "on" : ""}" data-map="${m.id}">
           <span class="t">${m.name}</span><span class="d">${m.blurb}</span></button>`,
       ).join("")}
@@ -8806,67 +9268,196 @@ function renderPanel() {
           <span class="s">×${d.damage} damage · ×${d.count} count · ×${d.speed} speed · ×${d.health} health</span>
         </button>`,
       ).join("")}
+    </div>
+    <div class="panel-label">STARTING WAVE</div>
+    <div class="wave-pick">
+      <input id="wave-input" type="number" min="1" max="${MAX_START_WAVE}" step="1"
+             value="${game.startWaveAt ?? 1}" inputmode="numeric" />
+      <button class="opt-go" data-wave-set="1">SET</button>
+      <span class="wave-readout">
+        starting with <b>${startingPoints(game.startWaveAt ?? 1).toLocaleString()}</b> points
+      </span>
+    </div>
+    <div class="opt-grid small">
+      ${START_WAVE_CHOICES.map(
+        (n) => `<button class="opt ${n === (game.startWaveAt ?? 1) ? "on" : ""}" data-wave="${n}">
+          <span class="t">Wave ${n.toLocaleString()}</span>
+          <span class="s">${startingPoints(n).toLocaleString()} points</span>
+        </button>`,
+      ).join("")}
+    </div>
+    <div class="field-hint" style="padding:0 2px 6px">
+      Any wave from 1 to ${MAX_START_WAVE.toLocaleString()}. Every one skipped
+      pays ${SKIP_POINTS} points — the kind that buys doors, walls and the box.
+      Coins are paid for clearing a wave, so the ones you skip pay none.
+      Survive wave ${MAX_START_WAVE.toLocaleString()} and the game ends.
+    </div>
+${settingsHtml()}`;
+}
+
+/*
+ * Graphics and sound, the same block in the lobby's panel and in the pause
+ * menu — changing the quality used to mean leaving the game to do it.
+ */
+function settingsHtml() {
+  const toggle = (key, on, title, blurb) => `
+    <button class="opt ${on ? "on" : ""}" data-toggle="${key}">
+      <span class="t">${title} — ${on ? "ON" : "OFF"}</span>
+      <span class="s">${blurb}</span>
+    </button>`;
+  return `
+    <div class="panel-label">CONTROLS</div>
+    <label class="sens-row">
+      <span class="sens-name">LOOK SENSITIVITY</span>
+      <input type="range" data-sens="1" min="${SENS.min}" max="${SENS.max}" step="${SENS.step}" value="${inputPrefs.sens}" />
+      <b class="sens-val">${inputPrefs.sens.toFixed(2)}×</b>
+    </label>
+    <div class="panel-label">FIRE MODE</div>
+    <div class="opt-grid small" style="grid-template-columns:1fr 1fr">
+      ${FIRE_MODES.map(
+        (m) => `<button class="opt ${inputPrefs.fireMode === m.id ? "on" : ""}" data-fire="${m.id}">
+          <span class="t">${m.name.toUpperCase()}</span>
+          <span class="s">${m.blurb}</span>
+        </button>`,
+      ).join("")}
+    </div>
+    <div class="opt-grid small" style="grid-template-columns:1fr;margin-top:7px">
+      ${toggle("autoshoot", inputPrefs.autoShoot, "AUTO SHOOT", "Goes with either mode: look at a zombie and the gun fires by itself.")}
+    </div>
+    <div class="panel-label">GRAPHICS</div>
+    <div class="opt-grid small">
+      ${QUALITY_NAMES.map(
+        (n, i) => `<button class="opt ${gfx.level === i ? "on" : ""}" data-gfx="${i}">
+          <span class="t">${n.toUpperCase()}</span>
+          <span class="s">${gfxBlurb(i)}</span>
+        </button>`,
+      ).join("")}
+    </div>
+    <div class="opt-grid small" style="grid-template-columns:1fr 1fr">
+      ${toggle("mblur", gfx.motionBlur, "MOTION BLUR", "Smears the picture as you turn. Medium and above.")}
+      ${toggle("fps", gfx.fps, "FPS COUNTER", "Frames a second, in the top corner.")}
+    </div>
+    <div class="panel-label">SOUND</div>
+    <div class="opt-grid small" style="grid-template-columns:1fr">
+      ${toggle("sfx", audioPrefs.sfx, "SOUND EFFECTS", "Guns, zombies, footsteps, the wind at night.")}
     </div>`;
 }
+
+/* A click on that block, from either place. True if it was one of its buttons. */
+function handleSettingsClick(el) {
+  if (el.dataset.gfx) {
+    setGraphics(Number(el.dataset.gfx));
+    return true;
+  }
+  if (el.dataset.fire) {
+    setFireMode(el.dataset.fire);
+    return true;
+  }
+  const k = el.dataset.toggle;
+  if (!k) return false;
+  if (k === "mblur") gfx.motionBlur = !gfx.motionBlur;
+  if (k === "fps") gfx.fps = !gfx.fps;
+  if (k === "autoshoot") setAutoShoot(!inputPrefs.autoShoot);
+  if (k === "mblur" || k === "fps") saveGfx();
+  if (k === "sfx") {
+    audioPrefs.sfx = !audioPrefs.sfx;
+    saveAudioPrefs();
+  }
+  syncFpsCounter();
+  return true;
+}
+
+/*
+ * The sensitivity slider, from either place. It is not re-drawn while it is
+ * being dragged — that would drop the drag — so only its readout changes.
+ */
+function handleSettingsInput(e) {
+  const r = e.target.closest?.("[data-sens]");
+  if (!r) return;
+  setSensitivity(r.value);
+  const out = r.parentElement.querySelector(".sens-val");
+  if (out) out.textContent = `${inputPrefs.sens.toFixed(2)}×`;
+}
+
+/* The frame counter in the corner: shown or not, and how fast things are going. */
+const fpsMeter = { frames: 0, since: 0 };
+function syncFpsCounter() {
+  $("fps")?.classList.toggle("hidden", !gfx.fps);
+  // start counting afresh, or the first reading includes the time it was off
+  fpsMeter.frames = 0;
+  fpsMeter.since = 0;
+}
+function tickFps() {
+  if (!gfx.fps) return;
+  // wall-clock time, not the frame delta: that is clamped, and would never read below 20
+  const now = performance.now();
+  if (!fpsMeter.since) fpsMeter.since = now;
+  fpsMeter.frames++;
+  const span = (now - fpsMeter.since) / 1000;
+  if (span >= 0.5) {
+    const el = $("fps");
+    const rate = fpsMeter.frames / span;
+    if (el) el.textContent = `${rate < 10 ? rate.toFixed(1) : Math.round(rate)} FPS · ${QUALITY_NAMES[gfx.level].toUpperCase()}`;
+    fpsMeter.frames = 0;
+    fpsMeter.since = now;
+  }
+}
+syncFpsCounter();
+
+// a function, not a const: renderPanel can run before this line has been reached
+function gfxBlurb(i) {
+  return [
+    "No post effects. For older tablets.",
+    "Bloom, fog, depth of field.",
+    "Adds ambient occlusion, god rays, soft shadows.",
+    "Everything, sharpest shadows, finest bodies.",
+  ][i];
+}
+
+/* Change the graphics preset live: resolution, shadows, textures, the post chain. */
+function setGraphics(level) {
+  gfx.level = level;
+  saveGfx();
+  setBodyDetail(preset().body);
+  // everything already built moves onto the new textures, the borrowed ones too
+  bakeSurfaces(renderer, preset().texture, [scene, lobbyScene]);
+  buildComposer();
+  foliage?.setQuality(level);
+  fx.setQuality(level);
+  toast(`GRAPHICS: ${QUALITY_NAMES[level].toUpperCase()}`);
+}
+
+ui.lobbyPanel.addEventListener("input", handleSettingsInput);
 
 ui.lobbyPanel.addEventListener("click", (e) => {
   const el = e.target.closest("button");
   if (!el || el.disabled) return;
 
-  if (el.dataset.map) {
-    game.mapId = el.dataset.map;
-    if (onMpSide) {
-      // straight back to the lobby it was opened from
-      $("lobby-panel").classList.add("hidden");
-      ui.lobby.classList.add("hidden");
-      renderMpLobby();
-      $("mplobby").classList.remove("hidden");
-      return;
-    }
+  if (el.dataset.wave) {
+    setStartWave(Number(el.dataset.wave));
+    return;
   }
+
+  if (handleSettingsClick(el)) {
+    renderPanel();
+    return;
+  }
+
+  if (el.dataset.waveSet) {
+    setStartWave(Number($("wave-input")?.value));
+    return;
+  }
+
+  if (el.dataset.map) game.mapId = el.dataset.map;
   if (el.dataset.diff)
     game.diff = DIFFICULTIES.find((d) => d.id === el.dataset.diff) ?? game.diff;
-
-  if (el.dataset.kick) {
-    kickMember(el.dataset.kick);
-    party.message = `${el.dataset.kick} was removed.`;
-  }
-
-  switch (el.dataset.party) {
-    case "create":
-      createParty();
-      party.message = "";
-      break;
-    case "join":
-      joinOpen = !joinOpen;
-      party.message = "";
-      break;
-    case "submit": {
-      const err = joinParty($("party-code")?.value ?? "");
-      party.message = err ?? "";
-      if (!err) joinOpen = false;
-      break;
-    }
-    case "leave":
-      leaveParty();
-      party.message = "";
-      break;
-  }
 
   sfx.reload();
   renderPanel();
 });
 
-// typing a code must not drive the game
-ui.lobbyPanel.addEventListener("keydown", (e) => {
-  e.stopPropagation();
-  if (e.key === "Enter" && e.target.id === "party-code") {
-    const err = joinParty(e.target.value);
-    party.message = err ?? "";
-    if (!err) joinOpen = false;
-    renderPanel();
-  }
-});
+// typing a starting wave must not drive the game
+ui.lobbyPanel.addEventListener("keydown", (e) => e.stopPropagation());
 ui.lobbyPanel.addEventListener("keyup", (e) => e.stopPropagation());
 
 $("settings-btn").addEventListener("click", () => {
@@ -8874,76 +9465,10 @@ $("settings-btn").addEventListener("click", () => {
   renderPanel();
 });
 
-$("party-btn").addEventListener("click", () => {
-  panelKind = panelKind === "party" ? null : "party";
-  joinOpen = false;
-  party.message = "";
-  refreshParty();
-  renderPanel();
-});
-
-/*
- * Watch the party for changes made in other tabs — someone joining, or the
- * host kicking you.
- */
-setInterval(() => {
-  if (!party.code) return;
-  const event = refreshParty();
-  if (event === "kicked") party.message = "You were kicked from the party.";
-  if (event === "gone") party.message = "The party was disbanded.";
-  if (inLobby) renderPanel();
-}, 1000);
-
-addEventListener("beforeunload", () => leaveParty());
-
-/*
- * Which of the two games you are in. The picker is the first thing you see and
- * the two sides never share a screen again after it — a lobby that has to
- * serve both ends up serving neither, which is what the old one was doing with
- * multiplayer hung off a button inside the zombies menu.
- */
-/*
- * Which side of the game you are on, as opposed to whether a match is running.
- *
- * game.dm is only true once a free-for-all has actually started, so using it
- * to decide which maps to offer meant the multiplayer lobby listed the zombies
- * maps — there was no way to pick the one you wanted to play.
- */
-let onMpSide = false;
-
-function pickMode(which) {
-  $("mode-pick").classList.add("hidden");
-  onMpSide = which === "mp";
-  if (which === "mp") {
-    game.dm = false; // not started yet, but this is the multiplayer side
-    ui.lobby.classList.add("hidden");
-    openMultiplayer();
-  } else {
-    if (mapById(game.mapId).mp) game.mapId = ZOMBIE_MAPS[0].id;
-    $("mplobby").classList.add("hidden");
-    ui.lobby.classList.remove("hidden");
-    renderPanel();
-  }
-}
-
-function showModePick() {
-  $("mode-pick").classList.remove("hidden");
-  $("mplobby").classList.add("hidden");
-  ui.lobby.classList.add("hidden");
-}
-
-$("mode-pick").addEventListener("click", (e) => {
-  const card = e.target.closest("[data-mode]");
-  if (card) pickMode(card.dataset.mode);
-});
-
 function toLobby() {
   inLobby = true;
-  // the two sides do not lead to each other; only the picker does
-  $("mode-pick")?.classList.add("hidden");
-  if (game.dm) { clearBots(); game.dm = false; }
-  ui.scoreboard.classList.add("hidden");
-  ui.respawning.classList.add("hidden");
+  setAmbient(null);
+  ambientNow = null;
   panelKind = null;
   game.running = false;
   game.over = false;
@@ -8952,38 +9477,13 @@ function toLobby() {
   ui.hud.classList.add("hidden");
   ui.pause.classList.add("hidden");
   ui.dead.classList.add("hidden");
-  // back to whichever of the two you came from
-  const wasMp = game.dm || mapById(game.mapId).mp;
-  if (wasMp) {
-    ui.lobby.classList.add("hidden");
-    renderMpLobby();
-    $("mplobby").classList.remove("hidden");
-  } else {
-    ui.lobby.classList.remove("hidden");
-  }
+  ui.lobby.classList.remove("hidden");
   $("power-btn").classList.add("hidden");
   renderPanel();
 }
 
 // ── start / restart ──────────────────────────────────────────────
-/*
- * Points, waves and how many are left are zombies ideas. A free-for-all has
- * none of them — nothing to buy, no wave to clear, nothing left to count — so
- * the row goes rather than sitting there reading zero.
- *
- * Set when a match starts rather than inside syncHud, which runs several times
- * a frame and is not the place to be touching the DOM.
- */
-function setHudForMode() {
-  for (const id of ["points-label", "wave-label", "remaining-label"]) {
-    $(id)?.classList.toggle("hidden", game.dm);
-  }
-  // and the power button, since powers are a zombies thing
-  if (game.dm) $("power-btn")?.classList.add("hidden");
-}
-
 function beginPlay() {
-  setHudForMode();
   ui.lobby.classList.add("hidden");
   ui.pause.classList.add("hidden");
   ui.dead.classList.add("hidden");
@@ -8993,19 +9493,34 @@ function beginPlay() {
   clock.getDelta(); // drop the accumulated idle time
   grabMouse();
   audio();
+  // the night (or the day) round you, started once per map, not on every resume
+  const wantAmbient = mapLook?.day ? "day" : "night";
+  if (ambientNow !== wantAmbient) {
+    ambientNow = wantAmbient;
+    setAmbient(wantAmbient);
+  }
   // the device answer is known by now, so bloom can be decided
   if (!composer) buildComposer();
 }
 
 function resetGame() {
   player.alive = true;
-  player.respawn = 0;
   game.killedBy = null;
   game.revivesUsed = 0;
   ownedPerks.clear();
   player.maxHp = 100;
   for (let i = zombies.length - 1; i >= 0; i--) removeZombie(zombies[i], i);
   buildMap(mapById(game.mapId));
+  // compile every shader the map uses up front, rather than stalling on the
+  // first frame each kind of thing comes into view — grass, leaves, fire,
+  // bodies. A tick later, so it is not part of building the map itself.
+  setTimeout(() => {
+    try {
+      renderer.compile(scene, viewCam);
+    } catch {
+      /* a driver that cannot precompile just compiles as it draws */
+    }
+  }, 0);
   /*
    * Stand on the map, not in it.
    *
@@ -9022,11 +9537,10 @@ function resetGame() {
   player.pos.y = groundHeightAt(player.pos, PLAYER_R, 40);
   player.vel.set(0, 0, 0);
   player.vy = 0;
-  player.hp = 100;
+  // maxHp, not a literal 100 - the same mistake the regen gate made
+  player.hp = player.maxHp;
   player.lastHit = 0;
-  player.slow = 0;
-  player.blind = 0;
-  ui.flash.style.opacity = "0"; // a flashbang that went off as you died
+  ui.flash.style.opacity = "0"; // a flash still on the screen as you died
 
   // These hold the game.time they expire at, and the clock is about to go back
   // to zero — leave them and the new game starts with the last one's power-ups
@@ -9044,7 +9558,7 @@ function resetGame() {
     intermission: 0,
     weapon: 0,
     slots: startingSlots(),
-    points: START_POINTS,
+    points: startingPoints(game.startWaveAt ?? 1),
     burstLeft: 0,
     burstTimer: 0,
     cooldown: 0,
@@ -9052,42 +9566,67 @@ function resetGame() {
     recoil: 0,
     triggerHeld: false,
     knifeCd: 0,
+    // a skipped start gets time with the map to itself; wave 1 does not
+    prep: (game.startWaveAt ?? 1) > 1 ? PREP_TIME : 0,
+    stab: 0,
+    stabKind: "slash",
+    // a fresh run starts with a clean blade
+    knifeBlood: 0,
+    // and a cold Wind Cannon
+    heat: 0,
+    overheat: 0,
+    windAt: 0,
+    reloadTotal: 0,
+    inspectT: -1,
   });
-  viewmodels.pistol.visible = true;
+  paintKnife();
+  // whatever you chose to start with, not the pistol by name — the per-frame
+  // pass above settles it from curSlot() on the next tick either way
 
   renderLoadout();
   resetPower();
-  startWave(1);
+  startWave(game.startWaveAt ?? 1);
   syncHud();
 }
 
-function endGame() {
-  if (!game.dm) {
-    const h1 = ui.dead.querySelector("h1");
-    h1.textContent = game.killedBy ? `KILLED BY ${game.killedBy.toUpperCase()}` : "YOU DIED";
-    h1.className = "red";
-  }
-  if (game.dm) {
-    /*
-     * Dying costs you the meter and everything on it. Without this a streak is
-     * just a list of things you eventually own — you were being handed all
-     * three back on the next kill because the total never came down.
-     */
-    streaks.points = 0;
-    streaks.earned.length = 0;
-    streaks.used.length = 0;
-    renderStreakHud();
+/*
+ * The end of the game.
+ *
+ * Stops the run the way endGame does — over, not running, pointer released —
+ * but through its own overlay, because arriving at the end of ten thousand
+ * waves and being shown the same panel as a death would be a poor reward.
+ */
+function winGame() {
+  if (game.over) return;
+  quest.won = true;
+  game.over = true;
+  game.running = false;
+  game.wave = WIN_WAVE;
+  $("won-wave").textContent = WIN_WAVE.toLocaleString();
+  $("won-kills").textContent = game.kills.toLocaleString();
+  $("won").classList.remove("hidden");
+  controls.unlock();
+  sfx.unlock?.();
+  banner("THE END", 4000);
+  syncHud();
+}
 
-    // eliminated, not finished
-    player.alive = false;
-    player.respawn = DM_RESPAWN;
-    ui.respawning.classList.remove("hidden");
-    sfx.death();
-    const killer = bots.find((b) => b.alive && b.hasLos);
-    if (killer) { killer.score++; feed(killer.name, "YOU"); }
-    if (killer && killer.score >= DM_LIMIT) endDeathmatch(false);
-    return;
-  }
+$("won-again")?.addEventListener("click", () => {
+  $("won").classList.add("hidden");
+  resetGame();
+  // resetting alone left game.running false: a frozen run with no overlay
+  beginPlay();
+});
+
+$("won-menu")?.addEventListener("click", () => {
+  $("won").classList.add("hidden");
+  toLobby();
+});
+
+function endGame() {
+  const h1 = ui.dead.querySelector("h1");
+  h1.textContent = game.killedBy ? `KILLED BY ${game.killedBy.toUpperCase()}` : "YOU DIED";
+  h1.className = "red";
   game.over = true;
   game.running = false;
   sfx.death();
@@ -9096,23 +9635,32 @@ function endGame() {
   controls.unlock();
   $("revive-btn").classList.toggle(
     "hidden",
-    game.dm || !hasToken() || game.revivesUsed >= MAX_REVIVES,
+    !hasToken() || game.revivesUsed >= maxRevives(),
   );
   ui.dead.classList.remove("hidden");
 }
 
 $("play-btn").addEventListener("click", () => {
-  /*
-   * A free-for-all leaves game.mapId pointing at a multiplayer map, and
-   * starting zombies afterwards took it at its word — which is how Backlot
-   * ended up hosting a horde. The map belongs to the mode being started.
-   */
-  if (mapById(game.mapId).mp) game.mapId = ZOMBIE_MAPS[0].id;
   resetGame();
   beginPlay();
 });
 
 $("resume-btn").addEventListener("click", beginPlay);
+
+/* The pause menu carries the same settings as the main screen. */
+function showPause() {
+  $("pause-settings").innerHTML = settingsHtml();
+  ui.pause.classList.remove("hidden");
+}
+$("pause-settings").addEventListener("click", (e) => {
+  const el = e.target.closest("button");
+  if (el && handleSettingsClick(el)) $("pause-settings").innerHTML = settingsHtml();
+});
+$("pause-settings").addEventListener("input", handleSettingsInput);
+// arrow keys on the slider move the slider, not you
+$("pause-settings").addEventListener("keydown", (e) => {
+  if (e.target.matches("input")) e.stopPropagation();
+});
 
 $("retry-btn").addEventListener("click", () => {
   resetGame();
@@ -9135,925 +9683,73 @@ camera.position.set(0, EYE, 8);
 renderLoadout();
 syncHud();
 
-/* ── multiplayer: create a class ─────────────────────────────── */
-
-let picker = null; // what the picker is currently choosing
-
-const mpClass = () => mpClasses[mpIndex];
-/*
- * What a class may be built from: every gun, less the knife and less the
- * wonder weapons. A ray gun is something the box gives you for surviving,
- * not something you turn up to a match already holding.
- */
-const NOT_IN_CLASSES = new Set(["raygun", "raygun2", "jetgun"]);
-const gunsOnly = WEAPONS.filter((w) => !w.melee && !NOT_IN_CLASSES.has(w.id));
-const nameOf = (list, id) => list.find((x) => x.id === id)?.name ?? null;
-
-function mpRoom() {
-  return MAX_POINTS - pointsUsed(mpClass());
-}
-
-function renderMpHeader() {
-  const used = pointsUsed(mpClass());
-  $("mp-name").value = mpClass().name;
-  $("mp-count").textContent = `${MAX_POINTS - used}/${MAX_POINTS}`;
-  $("mp-pips").innerHTML = Array.from(
-    { length: MAX_POINTS },
-    (_, i) => `<i class="${i < MAX_POINTS - used ? "on" : ""}"></i>`,
-  ).join("");
-
-  $("mp-classes").innerHTML = mpClasses
-    .map(
-      (c, i) =>
-        `<button class="mp-class ${i === mpIndex ? "on" : ""}" data-class="${i}">${c.name}</button>`,
-    )
-    .join("");
-}
-
-function weaponSlot(kind, label) {
-  const c = mpClass();
-  const id = kind === "primary" ? c.primary : c.secondary;
-  const atts = kind === "primary" ? c.primaryAtt : c.secondaryAtt;
-  const limit = kind === "primary" ? attachmentLimit(c) : 2;
-  const w = id ? weaponById(id) : null;
-
-  const cells = Array.from({ length: 3 }, (_, i) => {
-    if (i >= limit) return `<button class="att-cell locked" disabled></button>`;
-    const a = atts[i];
-    return `<button class="att-cell" data-att="${kind}:${i}">
-        ${a ? nameOf(ATTACHMENTS, a) : '<span class="empty">+</span>'}
-      </button>`;
-  }).join("");
-
-  return `
-    <div class="mp-box">
-      <h3>${label}</h3>
-      <button class="mp-slot" data-weapon="${kind}">
-        <span class="pick ${w ? "" : "empty"}">${w ? w.name : "Choose a weapon."}</span>
-        <span class="hint">${
-          w ? `${w.mag} rounds · ${w.melee ? "melee" : w.auto ? "automatic" : "semi-automatic"}` : "Attachments not available"
-        }</span>
-      </button>
-      <div class="att-row">${cells}</div>
-    </div>`;
-}
-
-function renderMpLeft() {
-  const c = mpClass();
-  $("mp-left").innerHTML = `
-    ${weaponSlot("primary", "PRIMARY")}
-    ${weaponSlot("secondary", "SECONDARY")}
-    <div class="mp-box">
-      <h3>WILDCARDS</h3>
-      <div class="att-row">
-        ${Array.from({ length: 3 }, (_, i) => {
-          const id = c.wildcards[i];
-          return `<button class="att-cell" data-wild="${i}">
-              ${id ? nameOf(WILDCARDS, id) : '<span class="empty">+</span>'}
-            </button>`;
-        }).join("")}
-      </div>
-    </div>`;
-}
-
-function renderMpRight() {
-  const c = mpClass();
-  const row = (label, value, kind, index, shape) => `
-    <button class="mp-row ${value ? "filled" : ""}" data-${kind}="${index}">
-      <span>
-        <span class="label">${label}</span><br />
-        <span class="value ${value ? "" : "empty"}">${value ?? `Choose a ${label.split(" ")[0].toLowerCase()}.`}</span>
-      </span>
-      <span class="${shape}"></span>
-    </button>`;
-
-  $("mp-right").innerHTML = [
-    row("PERK 1", nameOf(PERKS, c.perks[0]), "perk", 0, "shield"),
-    row("PERK 2", nameOf(PERKS, c.perks[1]), "perk", 1, "shield"),
-    row("PERK 3", nameOf(PERKS, c.perks[2]), "perk", 2, "shield"),
-    row("LETHAL", nameOf(LETHALS, c.lethal), "lethal", 0, "square"),
-    row("TACTICAL", nameOf(TACTICALS, c.tactical), "tactical", 0, "square"),
-  ].join("");
-}
-
-function renderMp() {
-  renderMpHeader();
-  renderMpLeft();
-  renderMpRight();
-  saveClasses(mpClasses);
-}
-
-/* ── the picker ── */
-
-function openPicker(kind, index, title, items, current) {
-  picker = { kind, index };
-  $("picker-title").textContent = title;
-  const room = mpRoom();
-
-  $("picker-list").innerHTML =
-    `<button class="pick-item none" data-choose=""><span class="n">— none —</span>
-       <span class="d">Frees the point back up.</span></button>` +
-    items
-      .map((it) => {
-        const chosen = it.id === current;
-        // taking a new item costs a point unless it replaces one
-        const affordable = chosen || current || room > 0;
-        return `<button class="pick-item ${chosen ? "on" : ""}" data-choose="${it.id}"
-                        ${affordable ? "" : "disabled"}>
-            <span class="n">${it.name}</span>
-            <span class="d">${it.desc ?? ""}</span>
-          </button>`;
-      })
-      .join("");
-
-  $("mp-picker").classList.remove("hidden");
-}
-
-function applyPick(id) {
-  const c = mpClass();
-  const { kind, index } = picker;
-  const value = id || null;
-
-  if (kind === "weapon") {
-    if (index === "primary") {
-      c.primary = value;
-      if (!value) c.primaryAtt = [];
-    } else {
-      c.secondary = value;
-      if (!value) c.secondaryAtt = [];
-    }
-  } else if (kind === "att") {
-    const [which, slot] = index.split(":");
-    const list = which === "primary" ? c.primaryAtt : c.secondaryAtt;
-    if (value) list[Number(slot)] = value;
-    else list.splice(Number(slot), 1);
-  } else if (kind === "perk") {
-    c.perks[index] = value;
-  } else if (kind === "lethal") {
-    c.lethal = value;
-  } else if (kind === "tactical") {
-    c.tactical = value;
-  } else if (kind === "wild") {
-    if (value) c.wildcards[index] = value;
-    else c.wildcards.splice(index, 1);
-    // dropping Gunfighter drops the third attachment with it
-    if (!c.wildcards.includes("gunfighter")) c.primaryAtt = c.primaryAtt.slice(0, 2);
-  }
-
-  $("mp-picker").classList.add("hidden");
-  picker = null;
-  sfx.reload();
-  renderMp();
-}
-
-/* ── wiring ── */
+/* ── soldiers ──────────────────────────────────────────────────── */
 
 /*
- * The multiplayer lobby. Menu down the left, who is playing on the right, the
- * map you are about to play in the corner — the shape of a console lobby,
- * where the list is the page rather than a panel floating over one. Creating a
- * class is one item on it rather than the whole screen.
+ * An operator: the sculpted body from src/gfx/humanoid.js in fatigues, with
+ * whatever gear the skin issues, holding a rifle at the ready. Used for you
+ * in third person, the figure on the main screen and the prisoner.
+ *
+ * The gun hangs off the body's group rather than a hand, and the hands are put
+ * on it by inverse kinematics each frame — so the weapon points where the
+ * operator faces, and the arms do whatever they must to hold it there.
  */
-function openMultiplayer() {
-  renderMpLobby();
-  $("mplobby").classList.remove("hidden");
-}
+const SOLDIER_SKIN = { skin: 0xc7a887, secondary: 0x2c3340, accent: 0x1e2028, gear: ["helmet", "plate"] };
 
-function renderMpLobby() {
-  const names = [account.name || "You", ...BOT_NAMES.slice(0, 5)];
-  $("mpl-count").textContent = names.length;
-  $("mpl-list").innerHTML = names
-    .map((n, i) => `<li>${i === 0 ? `<b>${n}</b>` : n}</li>`)
-    .join("");
-  $("mpl-map").textContent = mapById(game.mapId).name.toUpperCase();
-  $("mpl-mode").textContent = "FREE-FOR-ALL";
-}
-
-$("mplobby").addEventListener("click", (e) => {
-  const item = e.target.closest("[data-mpl]");
-  if (!item) return;
-  const what = item.dataset.mpl;
-
-  if (what === "start") {
-    $("mplobby").classList.add("hidden");
-    startDeathmatch();
-  } else if (what === "class") {
-    renderMp();
-    $("mp-status").textContent = "";
-    $("mp").classList.remove("hidden");
-  } else if (what === "setup") {
-    // the same picker the zombies side uses, showing the multiplayer maps
-    $("mplobby").classList.add("hidden");
-    ui.lobby.classList.remove("hidden");
-    panelKind = "map";
-    renderPanel();
-    $("lobby-panel").classList.remove("hidden");
-  } else {
-    // bots and scorestreaks are not built yet, and saying so beats a dead click
-    if (what === "streaks") {
-      renderStreakPicker();
-      $("streak-pick").classList.remove("hidden");
-    } else {
-      $("mpl-hint").textContent = "Bots fill the match already. Choosing how many is not built yet.";
-    }
-  }
-});
-
-$("mpl-back").addEventListener("click", showModePick);
-$("lobby-back").addEventListener("click", showModePick);
-
-$("mp-back").addEventListener("click", () => {
-  // back out of the class screen into the lobby it was opened from
-  $("mp").classList.add("hidden");
-  $("mplobby").classList.remove("hidden");
-});
-$("picker-close").addEventListener("click", () => {
-  $("mp-picker").classList.add("hidden");
-  picker = null;
-});
-
-$("mp-name").addEventListener("input", (e) => {
-  mpClass().name = e.target.value.toUpperCase().slice(0, 16) || `CUSTOM ${mpIndex + 1}`;
-  saveClasses(mpClasses);
-});
-$("mp-name").addEventListener("keydown", (e) => e.stopPropagation());
-$("mp-name").addEventListener("keyup", (e) => e.stopPropagation());
-
-$("mp").addEventListener("click", (e) => {
-  const el = e.target.closest("button");
-  if (!el || el.disabled) return;
-  const c = mpClass();
-
-  if (el.dataset.class !== undefined) {
-    mpIndex = Number(el.dataset.class);
-    sfx.swap();
-    return renderMp();
-  }
-
-  if (el.dataset.weapon) {
-    const cur = el.dataset.weapon === "primary" ? c.primary : c.secondary;
-    return openPicker("weapon", el.dataset.weapon, "CHOOSE A WEAPON", gunsOnly, cur);
-  }
-
-  if (el.dataset.att) {
-    const [which, slot] = el.dataset.att.split(":");
-    const list = which === "primary" ? c.primaryAtt : c.secondaryAtt;
-    return openPicker("att", el.dataset.att, "CHOOSE AN ATTACHMENT", ATTACHMENTS, list[Number(slot)]);
-  }
-
-  if (el.dataset.wild !== undefined) {
-    return openPicker("wild", Number(el.dataset.wild), "CHOOSE A WILDCARD", WILDCARDS, c.wildcards[Number(el.dataset.wild)]);
-  }
-
-  if (el.dataset.perk !== undefined) {
-    const i = Number(el.dataset.perk);
-    return openPicker("perk", i, `CHOOSE PERK ${i + 1}`, PERKS.filter((p) => p.tier === i + 1), c.perks[i]);
-  }
-
-  if (el.dataset.lethal !== undefined) {
-    return openPicker("lethal", 0, "CHOOSE A LETHAL", LETHALS, c.lethal);
-  }
-
-  if (el.dataset.tactical !== undefined) {
-    return openPicker("tactical", 0, "CHOOSE A TACTICAL", TACTICALS, c.tactical);
-  }
-
-  if (el.dataset.choose !== undefined && picker) return applyPick(el.dataset.choose);
-});
-
-$("mp").addEventListener("click", (e) => {
-  const el = e.target.closest("button[data-opp]");
-  if (!el) return;
-  mpOpponents = el.dataset.opp;
-  for (const b of document.querySelectorAll(".opp")) {
-    b.classList.toggle("on", b.dataset.opp === mpOpponents);
-  }
-  $("mp-status").textContent = "";
-  sfx.swap();
-});
-
-$("mp-find").addEventListener("click", async () => {
-  const c = mpClass();
-  if (!c.primary) {
-    $("mp-status").textContent = "Choose a primary weapon first.";
-    sfx.dryFire();
-    return;
-  }
-
-  if (mpOpponents === "bots") {
-    try {
-      $("mp").classList.add("hidden");
-      $("mplobby").classList.add("hidden");
-      startDeathmatch();
-    } catch (err) {
-      console.error(err);
-      $("mp").classList.remove("hidden");
-      $("mp-status").textContent = `Could not start: ${err.message}`;
-    }
-    return;
-  }
-
-  $("mp-status").textContent = "Looking for a match…";
-  try {
-    const r = await fetch("http://localhost:8787/api/health");
-    const health = await r.json();
-    $("mp-status").textContent =
-      `Server reachable, but nobody is hosting matches yet — real-time play ` +
-      `needs the netcode and a hosted server. Your class is saved.`;
-    void health;
-  } catch {
-    $("mp-status").textContent =
-      "No game server running. Free-for-all against real players needs one — " +
-      "your class is saved and ready for when it is up.";
-  }
-  sfx.dryFire();
-});
-
-/* ── free-for-all against bots ───────────────────────────────── */
-
-const DM_LIMIT = 25; // kills to win
-const DM_RESPAWN = 3;
-const BOT_NAMES = ["VIPER", "HAWK", "GHOST", "RAVEN", "WOLF", "ECHO", "NOMAD"];
-const BOT_COLOURS = [0xb5453f, 0x3f6fb5, 0xb59a3f, 0x7a3fb5, 0x3fb583, 0xb5643f, 0x5b5b5b];
-const BOT_GUN = { damage: 16, range: 46, tone: 520, volume: 0.4 };
-
-const bots = [];
-let mpOpponents = "bots";
-
-function buildBot(colour) {
-  const skin = new THREE.MeshLambertMaterial({ color: 0xc7a887 });
-  const gear = new THREE.MeshLambertMaterial({ color: colour });
-  const g = new THREE.Group();
-
-  const torso = part(0.62, 1.0, 0.34, 0, 1.05, 0, gear);
-  const head = part(0.34, 0.36, 0.32, 0, 1.72, 0.02, skin);
-  const armL = part(0.16, 0.66, 0.16, -0.41, 1.25, -0.16, gear);
-  const armR = part(0.16, 0.66, 0.16, 0.41, 1.25, -0.16, gear);
-  const legL = part(0.2, 0.78, 0.2, -0.17, 0.39, 0, gear);
-  const legR = part(0.2, 0.78, 0.2, 0.17, 0.39, 0, gear);
-  const gun = part(0.08, 0.1, 0.6, 0.3, 1.28, -0.46, gunMetal);
-
-  for (const m of [torso, head, armL, armR, legL, legR, gun]) {
-    m.castShadow = m === torso;
-    g.add(m);
-  }
-  armL.rotation.x = -1.3;
-  armR.rotation.x = -1.3;
-
-  return { group: g, torso, head, legL, legR, mats: [skin, gear] };
-}
-
-function spawnBot(i) {
-  const colour = BOT_COLOURS[i % BOT_COLOURS.length];
-  const model = buildBot(colour);
-  scene.add(model.group);
-
-  const bot = {
-    isBot: true,
-    name: BOT_NAMES[i % BOT_NAMES.length],
-    colour,
-    model,
-    group: model.group,
-    hp: 100,
-    maxHp: 100,
-    dying: 0,
-    alive: true,
-    respawn: 0,
-    score: 0,
-    flash: 0,
-    fireCd: 1 + Math.random(),
-    losCd: 0,
-    hasLos: false,
-    blind: 0,
-    slow: 0,
-    strafe: Math.random() < 0.5 ? 1 : -1,
-    strafeT: 1 + Math.random() * 2,
-    phase: Math.random() * 6,
-    radius: 0.45,
-    y: 0,
+function soldierLook(s) {
+  return {
+    zombie: 0,
+    skin: s.skin ?? 0xc7a887,
+    shirt: s.primary ?? 0x4a5a6a,
+    pants: s.secondary ?? 0x2c3340,
+    shoe: 0x1a1a1a,
+    glove: s.accent ?? 0x1e2028,
+    hem: 0.9,
+    sleeve: 1.0,
+    trousers: 1.0,
+    shoes: 1,
+    hair: 0x1e1812,
+    hairLeft: 1,
+    seed: Math.random() * 10,
   };
-
-  model.torso.userData.bot = bot;
-  model.head.userData.bot = bot;
-  model.head.userData.isHead = true;
-  hitboxes.push(model.torso, model.head);
-  bots.push(bot);
-  placeBot(bot);
-  return bot;
 }
 
-/** Whatever is underfoot here, from above, so a raised floor counts. */
-const standOn = (pos) => groundHeightAt(pos, PLAYER_R, 40);
-
-function placeBot(bot) {
-  const ring = HALF * 0.72;
-  let x, z, tries = 0;
-  do {
-    const a = Math.random() * Math.PI * 2;
-    const d = ring * (0.4 + Math.random() * 0.6);
-    x = Math.cos(a) * d;
-    z = Math.sin(a) * d;
-    tries++;
-  } while (tries < 30 && Math.hypot(x - player.pos.x, z - player.pos.z) < 22);
-  bot.group.position.set(x, 0, z);
-  pushOut(bot.group.position, bot.radius);
-}
-
-function clearBots() {
-  for (const b of bots) {
-    for (const m of [b.model.torso, b.model.head]) {
-      const i = hitboxes.indexOf(m);
-      if (i !== -1) hitboxes.splice(i, 1);
-    }
-    scene.remove(b.group);
-    for (const m of b.model.mats) m.dispose();
+function buildSoldier(colour, skin = null, opts = {}) {
+  const s = skin ?? { ...SOLDIER_SKIN, primary: colour };
+  const rig = createHumanoid({ build: "soldier", look: soldierLook(s) });
+  dressGear(rig, s);
+  const gun = new THREE.Group();
+  gun.position.set(-0.075, 1.3, 0.26);
+  rig.group.add(gun);
+  if (opts.gun !== false) {
+    // the same gun a player would carry, at a lower level of detail; its barrel
+    // runs along -Z, and the operator faces +Z
+    const wm = buildWorldModel(opts.weapon ?? "m27");
+    wm.rotation.y = Math.PI;
+    gun.add(wm);
   }
-  bots.length = 0;
+  return {
+    group: rig.group,
+    rig,
+    torso: rig.torso,
+    head: rig.head,
+    legL: rig.bones.thighL,
+    legR: rig.bones.thighR,
+    mats: [],
+    gun: opts.gun === false ? null : gun,
+    gripR: new THREE.Vector3(0, -0.05, -0.08),
+    gripL: new THREE.Vector3(0, -0.035, 0.2),
+  };
 }
 
-function killBot(bot, byPlayer) {
-  if (!bot.alive) return;
-  bot.alive = false;
-  bot.dying = 0.001;
-  bot.respawn = DM_RESPAWN;
-  for (const m of [bot.model.torso, bot.model.head]) {
-    const i = hitboxes.indexOf(m);
-    if (i !== -1) hitboxes.splice(i, 1);
-  }
-  if (byPlayer) {
-    game.score++;
-    awardStreakPoints(STREAK_PER_KILL);
-    game.kills++;
-    addPoints(PTS_KILL);
-    sfx.kill?.() ?? sfx.unlock();
-    feed("YOU", bot.name);
-    if (game.score >= DM_LIMIT) endDeathmatch(true);
-  }
-  syncHud();
-}
+/* ── the decoy, and what hurts you where you stand ─────────────── */
 
-function damageBot(bot, amount, head, dir, point) {
-  if (!bot.alive) return;
-  bot.hp -= bonusActive("instakill") ? bot.maxHp : amount;
-  bot.flash = 1;
-  spatter(point, dir, head ? 12 : 6);
-  head ? sfx.headshot() : sfx.flesh();
-  addPoints(PTS_HIT);
-  if (bot.hp <= 0) killBot(bot, true);
-}
-
-const feedRows = [];
-function feed(killer, victim) {
-  feedRows.push({ killer, victim, t: 5 });
-  if (feedRows.length > 5) feedRows.shift();
-}
-
-const botDir = new THREE.Vector3();
-
-function updateBots(dt) {
-  for (const bot of bots) {
-    const g = bot.group;
-
-    if (!bot.alive) {
-      if (bot.dying > 0) {
-        bot.dying += dt;
-        const t = Math.min(1, bot.dying / 1);
-        g.rotation.x = -t * Math.PI * 0.5;
-        if (t >= 1) {
-          bot.dying = 0;
-          g.visible = false;
-        }
-      }
-      bot.respawn -= dt;
-      if (bot.respawn <= 0) {
-        placeBot(bot);
-        g.rotation.set(0, 0, 0);
-        g.visible = true;
-        bot.alive = true;
-        bot.hp = bot.maxHp;
-        bot.fireCd = 0.9;
-        bot.model.torso.userData.bot = bot;
-        bot.model.head.userData.bot = bot;
-        hitboxes.push(bot.model.torso, bot.model.head);
-      }
-      continue;
-    }
-
-    const dx = player.pos.x - g.position.x;
-    const dz = player.pos.z - g.position.z;
-    const dist = Math.hypot(dx, dz) || 0.001;
-    botDir.set(dx / dist, 0, dz / dist);
-
-    bot.losCd -= dt;
-    if (bot.losCd <= 0) {
-      bot.losCd = 0.2;
-      bot.hasLos = player.alive && !smokeBetween(g.position.x, g.position.z, player.pos.x, player.pos.z) && !pathBlocked(
-        g.position.x, g.position.z, botDir.x, botDir.z, bot.y, bot.radius,
-        Math.min(dist, BOT_GUN.range),
-      );
-    }
-
-    bot.strafeT -= dt;
-    if (bot.strafeT <= 0) {
-      bot.strafeT = 1 + Math.random() * 2;
-      bot.strafe *= -1;
-    }
-
-    const speed = dist > 16 ? 5.2 : 3.4;
-    if (dist > 12 || !bot.hasLos) {
-      g.position.x += botDir.x * speed * dt;
-      g.position.z += botDir.z * speed * dt;
-    } else if (dist < 7) {
-      g.position.x -= botDir.x * 3 * dt;
-      g.position.z -= botDir.z * 3 * dt;
-    }
-    g.position.x += -botDir.z * bot.strafe * 3.2 * dt;
-    g.position.z += botDir.x * bot.strafe * 3.2 * dt;
-
-    pushOut(g.position, bot.radius);
-    g.position.x = THREE.MathUtils.clamp(g.position.x, -HALF + 1, HALF - 1);
-    g.position.z = THREE.MathUtils.clamp(g.position.z, -HALF + 1, HALF - 1);
-    bot.y = groundHeightAt(g.position, bot.radius, bot.y + 0.4);
-    g.position.y = bot.y;
-    g.rotation.y = Math.atan2(botDir.x, botDir.z);
-
-    bot.phase += dt * 7;
-    bot.model.legL.rotation.x = Math.sin(bot.phase) * 0.6;
-    bot.model.legR.rotation.x = -Math.sin(bot.phase) * 0.6;
-
-    if (bot.flash > 0) {
-      bot.flash = Math.max(0, bot.flash - dt * 5);
-      for (const m of bot.model.mats) m.emissive.setRGB(bot.flash * 0.9, 0, 0);
-    }
-
-    bot.fireCd -= dt;
-    if (bot.blind > 0) bot.blind -= dt;
-    if (bot.slow > 0) bot.slow -= dt;
-    if (player.alive && bot.blind <= 0 && bot.hasLos && dist < BOT_GUN.range && bot.fireCd <= 0) {
-      bot.fireCd = 0.42 + Math.random() * 0.4;
-      const from = new THREE.Vector3(g.position.x, bot.y + 1.45, g.position.z);
-      const to = new THREE.Vector3(player.pos.x, player.pos.y + 1.2, player.pos.z);
-      const chance = THREE.MathUtils.clamp(0.55 - dist / (BOT_GUN.range * 2), 0.12, 0.5);
-      sfx.shot(BOT_GUN);
-      if (Math.random() < chance) {
-        tracer(from, to);
-        hurtPlayer(BOT_GUN.damage);
-      } else {
-        to.x += (Math.random() - 0.5) * 3;
-        to.y += (Math.random() - 0.5) * 2;
-        to.z += (Math.random() - 0.5) * 3;
-        tracer(from, to);
-      }
-    }
-  }
-
-  for (let i = feedRows.length - 1; i >= 0; i--) {
-    feedRows[i].t -= dt;
-    if (feedRows[i].t <= 0) feedRows.splice(i, 1);
-  }
-}
-
-function renderScoreboard() {
-  const rows = [
-    { name: "YOU", score: game.score, you: true },
-    ...bots.map((b) => ({ name: b.name, score: b.score })),
-  ].sort((a, b) => b.score - a.score);
-
-  ui.scoreboard.innerHTML =
-    `<div class="score-row" style="opacity:.5"><span>FIRST TO ${DM_LIMIT}</span><span></span></div>` +
-    rows
-      .map(
-        (r) =>
-          `<div class="score-row ${r.you ? "you" : ""}"><span>${r.name}</span><span>${r.score}</span></div>`,
-      )
-      .join("");
-}
-
-function respawnPlayer() {
-  const ring = HALF * 0.7;
-  const a = Math.random() * Math.PI * 2;
-  player.pos.set(Math.cos(a) * ring, 0, Math.sin(a) * ring);
-  pushOut(player.pos, PLAYER_R);
-  player.pos.y = standOn(player.pos); // on the floor, not in it
-  player.vel.set(0, 0, 0);
-  player.vy = 0;
-  player.hp = 100;
-  player.alive = true;
-  player.lastHit = game.time;
-  for (const s of game.slots) {
-    const w = weaponFor(s);
-    s.mag = w.mag;
-    s.reserve = w.reserve;
-  }
-  refillEquipment();
-  ui.respawning.classList.add("hidden");
-  syncHud();
-}
-
-function endDeathmatch(won) {
-  game.over = true;
-  game.running = false;
-  controls.unlock();
-  ui.respawning.classList.add("hidden");
-  ui.dead.querySelector("h1").textContent = won ? "VICTORY" : "DEFEATED";
-  ui.dead.querySelector("h1").className = won ? "" : "red";
-  ui.deadWave.textContent = game.score;
-  ui.deadKills.textContent = game.kills;
-  won ? sfx.unlock() : sfx.death();
-  ui.dead.classList.remove("hidden");
-}
-
-/** Start a free-for-all using the class you built. */
-function startDeathmatch() {
-  console.log("[zombie attack] starting free-for-all");
-  const c = mpClasses[mpIndex];
-  game.dm = true;
-  // and on a map built for it, not on one built to run a horde around
-  if (!mapById(game.mapId).mp) game.mapId = MP_MAPS[0].id;
-  game.score = 0;
-  streaks.points = 0;
-  streaks.earned.length = 0;
-  streaks.used.length = 0;
-  streaks.uavUntil = 0;
-  streaks.jamUntil = 0;
-  streaks.runsLeft = 0;
-  for (const s of sentries) scene.remove(s.group);
-  sentries.length = 0;
-  for (const h of streaks.hunters) scene.remove(h.mesh);
-  streaks.hunters.length = 0;
-  for (const g of streaks.guardians) scene.remove(g.mesh);
-  streaks.guardians.length = 0;
-
-  resetGame();
-  clearBots();
-
-  // your class, in your hands
-  const slots = [];
-  // the attachments are part of the gun from the moment it is handed over
-  if (c.primary) {
-    const w = attachedWeapon(c.primary, c.primaryAtt);
-    slots.push({ id: c.primary, fitted: w, mag: w.mag, reserve: w.reserve });
-  }
-  if (c.secondary) {
-    const w = attachedWeapon(c.secondary, c.secondaryAtt);
-    slots.push({ id: c.secondary, fitted: w, mag: w.mag, reserve: w.reserve });
-  }
-  slots.push({ id: "knife", mag: 0, reserve: 0 });
-  game.slots = slots;
-  game.weapon = 0;
-  for (const vm of Object.values(viewmodels)) vm.visible = false;
-  viewmodels[game.slots[0].id].visible = true;
-
-  game.toSpawn = 0;
-  game.intermission = 999999; // no zombie waves in here
-  for (let i = 0; i < 5; i++) spawnBot(i);
-
-  ui.scoreboard.classList.remove("hidden");
-  renderScoreboard();
-  renderLoadout();
-  banner("FREE FOR ALL", 2200);
-  toast(`FIRST TO ${DM_LIMIT} KILLS`);
-  syncHud();
-  beginPlay();
-}
-
-const ammoFor = (id) => {
-  const w = weaponById(id);
-  return { mag: w.mag, reserve: w.reserve };
-};
-
-/* ── equipment: Z throws lethal, X throws tactical ───────────── */
-
-const throwables = [];
-const smokes = [];
+// the Decoy power-up: the horde goes after this spot instead of you
 const lure = { x: 0, z: 0, until: 0 };
-
 const lureActive = () => game.time < lure.until;
 
-function refillEquipment() {
-  kit.lethal = 2;
-  kit.tactical = 2;
-  syncHud();
-}
-
-/** Whichever lethal and tactical the active class is carrying. */
-function equipChoice() {
-  const c = mpClasses?.[mpIndex];
-  if (!c) return { lethal: null, tactical: null };
-  // no defaults: you carry only what you picked in the class screen
-  return {
-    lethal: EQUIP_LETHAL[c.lethal] ? c.lethal : null,
-    tactical: EQUIP_TACTICAL[c.tactical] ? c.tactical : null,
-  };
-}
-
-function throwEquipment(isLethal) {
-  if (!game.running || game.over || !player.alive) return;
-  if (!game.dm) return; // lethals and tacticals are a multiplayer thing
-
-  const choice = equipChoice();
-  const id = isLethal ? choice.lethal : choice.tactical;
-  if (!id) {
-    toast(`NO ${isLethal ? "LETHAL" : "TACTICAL"} — CHOOSE ONE IN YOUR CLASS`);
-    sfx.dryFire();
-    return;
-  }
-  const def = isLethal ? EQUIP_LETHAL[id] : EQUIP_TACTICAL[id];
-
-  // C4 already out? pressing again sets it off instead of throwing another
-  if (isLethal && id === "c4") {
-    const live = throwables.filter((t) => t.id === "c4");
-    if (live.length) {
-      for (const t of live) blowUp(t);
-      return;
-    }
-  }
-
-  if (isLethal ? kit.lethal <= 0 : kit.tactical <= 0) {
-    sfx.dryFire();
-    return;
-  }
-  if (isLethal) kit.lethal--;
-  else kit.tactical--;
-
-  camera.getWorldDirection(camDir);
-  const size = def.size ?? 0.16;
-  const mesh = new THREE.Mesh(
-    UNIT_BOX,
-    new THREE.MeshLambertMaterial({ color: def.colour, emissive: 0x101010 }),
-  );
-  mesh.scale.set(size, size, size * 1.3);
-  mesh.position.copy(camera.position).addScaledVector(camDir, 0.8);
-  scene.add(mesh);
-
-  throwables.push({
-    id,
-    def,
-    isLethal,
-    mesh,
-    vel: camDir.clone().multiplyScalar(def.kind === "proximity" ? 10 : 17).add(new THREE.Vector3(0, 3.2, 0)),
-    fuse: def.fuse ?? Infinity,
-    armed: def.kind === "proximity" ? -def.arm : 0,
-    resting: false,
-  });
-
-  sfx.swap();
-  syncHud();
-}
-
-function removeThrowable(i) {
-  const t = throwables[i];
-  scene.remove(t.mesh);
-  t.mesh.material.dispose();
-  throwables.splice(i, 1);
-}
-
-function blowUp(t) {
-  const i = throwables.indexOf(t);
-  if (i === -1) return;
-  explode(t.mesh.position.clone(), t.def.radius, t.def.damage);
-  removeThrowable(i);
-}
-
-/** Flash, concussion, smoke, decoy and shock all land here. */
-function tacticalBurst(def, pos) {
-  sfx.explosion?.(pos.distanceTo(player.pos));
-
-  if (def.effect === "smoke") {
-    const cloud = new THREE.Mesh(
-      new THREE.SphereGeometry(def.radius * 0.62, 12, 9),
-      new THREE.MeshBasicMaterial({ color: 0xb8bcc0, transparent: true, opacity: 0.55 }),
-    );
-    cloud.position.copy(pos).setY(1.5);
-    scene.add(cloud);
-    smokes.push({ mesh: cloud, pos: cloud.position.clone(), radius: def.radius * 0.62, life: def.time });
-    return;
-  }
-
-  if (def.effect === "decoy") {
-    lure.x = pos.x;
-    lure.z = pos.z;
-    lure.until = game.time + def.time;
-    toast("DECOY DRAWING THEM IN");
-    return;
-  }
-
-  const reach = (p) => p.distanceTo(pos) <= def.radius;
-
-  if (player.alive && reach(player.pos)) {
-    const k = 1 - player.pos.distanceTo(pos) / def.radius;
-    if (def.effect === "blind") player.blind = Math.max(player.blind ?? 0, def.time * k);
-    else player.slow = Math.max(player.slow ?? 0, def.time * k);
-  }
-
-  for (const z of zombies) {
-    if (z.dying > 0 || !reach(z.group.position)) continue;
-    z.stun = Math.max(z.stun ?? 0, def.time * 0.7);
-  }
-
-  for (const b of bots) {
-    if (!b.alive || !reach(b.group.position)) continue;
-    if (def.effect === "blind") b.blind = Math.max(b.blind ?? 0, def.time);
-    else b.slow = Math.max(b.slow ?? 0, def.time);
-  }
-}
-
-function updateThrowables(dt) {
-  for (let i = throwables.length - 1; i >= 0; i--) {
-    const t = throwables[i];
-    const m = t.mesh;
-
-    if (!t.resting) {
-      t.vel.y -= GRAVITY * dt;
-      m.position.addScaledVector(t.vel, dt);
-      m.rotation.x += dt * 7;
-      m.rotation.z += dt * 5;
-
-      // an axe kills whatever it touches
-      if (t.def.kind === "impact") {
-        for (const z of zombies) {
-          if (z.dying > 0) continue;
-          if (z.group.position.distanceTo(m.position) < 1.1) {
-            damageZombie(z, z.maxHp, true, camDir, m.position);
-            removeThrowable(i);
-            break;
-          }
-        }
-        if (!throwables.includes(t)) continue;
-        for (const b of bots) {
-          if (!b.alive) continue;
-          if (b.group.position.distanceTo(m.position) < 1.1) {
-            damageBot(b, b.maxHp, true, camDir, m.position);
-            removeThrowable(i);
-            break;
-          }
-        }
-        if (!throwables.includes(t)) continue;
-      }
-
-      const floor = groundHeightAt(m.position, 0.2, m.position.y) + t.def.size * 0.5;
-      if (m.position.y <= floor) {
-        m.position.y = floor;
-        if (t.def.kind === "stick" || t.def.kind === "impact" || Math.abs(t.vel.y) < 2.2) {
-          t.vel.set(0, 0, 0);
-          t.resting = true;
-        } else {
-          t.vel.y *= -0.4;
-          t.vel.x *= 0.6;
-          t.vel.z *= 0.6;
-        }
-      }
-      const lim = HALF - 0.5;
-      m.position.x = THREE.MathUtils.clamp(m.position.x, -lim, lim);
-      m.position.z = THREE.MathUtils.clamp(m.position.z, -lim, lim);
-    }
-
-    if (t.def.kind === "remote") continue; // waits for you
-
-    if (t.fuse !== Infinity) {
-      t.fuse -= dt;
-      if (t.fuse <= 0) {
-        if (t.isLethal) blowUp(t);
-        else {
-          tacticalBurst(t.def, m.position.clone());
-          removeThrowable(i);
-        }
-        continue;
-      }
-    }
-
-    if (t.def.kind === "proximity" && t.resting) {
-      t.armed += dt;
-      if (t.armed > 0) {
-        const near =
-          zombies.some((z) => z.dying <= 0 && z.group.position.distanceTo(m.position) < t.def.trigger) ||
-          bots.some((b) => b.alive && b.group.position.distanceTo(m.position) < t.def.trigger);
-        if (near) blowUp(t);
-      }
-    }
-  }
-
-  for (let i = smokes.length - 1; i >= 0; i--) {
-    const s = smokes[i];
-    s.life -= dt;
-    s.mesh.material.opacity = 0.55 * Math.min(1, s.life / 1.5);
-    if (s.life <= 0) {
-      scene.remove(s.mesh);
-      s.mesh.geometry.dispose();
-      s.mesh.material.dispose();
-      smokes.splice(i, 1);
-    }
-  }
-
-  // being flashed whites the screen out
-  if (player.blind > 0) {
-    player.blind -= dt;
-    ui.flash.style.opacity = String(Math.min(1, player.blind / 1.4) * 0.95);
-  } else if (ui.flash.style.opacity !== "0") {
-    ui.flash.style.opacity = "0";
-  }
-  if (player.slow > 0) player.slow -= dt;
-
+/** Lava, braziers, the bus and the Mending power, once a frame. */
+function updateHazards(dt) {
   /*
    * Standing in a crack. It burns while you are in it and stops the moment
    * you are out, which is what makes the streets a question of where you put
@@ -10065,26 +9761,40 @@ function updateThrowables(dt) {
     player.lastHit = game.time;
   }
 
+  /*
+   * The other two hazards. A brazier burns whoever stands in it, and the bus
+   * is a moving lump of steel: stepping into its path while it is driving
+   * knocks you flat and away, and it does not stop for you.
+   */
+  if (player.alive) {
+    for (const b of braziers) {
+      if (player.pos.y < 1.4 && Math.hypot(player.pos.x - b.x, player.pos.z - b.z) < 0.78) {
+        hurtPlayer(26 * dt, "a brazier");
+        ui.vignette.style.opacity = "0.5";
+        player.lastHit = game.time;
+      }
+    }
+    game.busHitCd = Math.max(0, (game.busHitCd ?? 0) - dt);
+    if (bus.group && !bus.riding && bus.wait <= 0 && game.busHitCd <= 0 && player.pos.y < BUS.FLOOR + BUS.H) {
+      const l = busLocal(player.pos.x, player.pos.z);
+      if (Math.abs(l.x) < BUS.W + PLAYER_R && Math.abs(l.z) < BUS.D + PLAYER_R && player.pos.y < BUS.FLOOR - 0.3) {
+        game.busHitCd = 1.2;
+        hurtPlayer(45, "the bus");
+        // thrown clear, out of the side it hit you with
+        const away = new THREE.Vector3(player.pos.x - bus.x, 0, player.pos.z - bus.z).normalize();
+        player.vel.x += away.x * 9;
+        player.vel.z += away.z * 9;
+        player.vy = Math.max(player.vy, 5);
+        player.grounded = false;
+      }
+    }
+  }
+
   // Mending: health coming back a little at a time rather than all at once
   if (powerActive("regen") && player.hp > 0) {
     player.hp = Math.min(player.maxHp, player.hp + powerAmount("regen") * dt);
     syncHud();
   }
-}
-
-/** Smoke hides you: used by the bots' line-of-sight test. */
-function smokeBetween(ax, az, bx, bz) {
-  for (const s of smokes) {
-    const dx = bx - ax;
-    const dz = bz - az;
-    const len2 = dx * dx + dz * dz || 1;
-    let u = ((s.pos.x - ax) * dx + (s.pos.z - az) * dz) / len2;
-    u = Math.max(0, Math.min(1, u));
-    const px = ax + dx * u;
-    const pz = az + dz * u;
-    if (Math.hypot(s.pos.x - px, s.pos.z - pz) < s.radius) return true;
-  }
-  return false;
 }
 
 /* ── device and touch controls ───────────────────────────────── */
@@ -10098,6 +9808,7 @@ function applyDevice(kind) {
     /* storage unavailable */
   }
   $("touch").classList.toggle("hidden", !touchMode);
+  document.body.classList.toggle("touch", touchMode);
   renderDeviceLine();
 }
 
@@ -10122,18 +9833,60 @@ $("device").addEventListener("click", (e) => {
 
 /* ── looking around by dragging ── */
 
+/*
+ * Which finger is doing what.
+ *
+ * The left of the screen is the stick, wherever the thumb lands in it.
+ * Anywhere else that is not a button turns the camera — and so does FIRE: drag
+ * the trigger and you aim while you shoot, with one thumb. A newer finger on
+ * empty screen takes the camera over, so the thumb on FIRE never holds it.
+ *
+ * No other button claims the camera. JUMP and RELOAD used to: pressing one
+ * while the other thumb was looking left that thumb unable to turn until the
+ * button was let go.
+ */
+const STICK_ZONE = 0.42; // the share of the screen, from the left, that is the stick
 let lookId = null;
 let lookX = 0;
 let lookY = 0;
+
+function claimLook(t) {
+  lookId = t.identifier;
+  lookX = t.clientX;
+  lookY = t.clientY;
+}
 
 addEventListener(
   "touchstart",
   (e) => {
     if (!touchMode || !game.running) return;
     for (const t of e.changedTouches) {
-      // the left third drives the stick; anywhere else turns the camera
-      if (t.clientX > innerWidth * 0.33 && lookId === null) {
-        lookId = t.identifier;
+      const btn = t.target?.closest?.("button[data-touch]");
+      if (btn) {
+        if (btn.dataset.touch === "fire" && lookId === null) claimLook(t);
+        continue;
+      }
+      // below the pause button and the health bar, the left is the stick
+      if (t.clientX < innerWidth * STICK_ZONE && t.clientY > 80) {
+        if (stickId === null) startStick(t);
+      } else claimLook(t);
+    }
+  },
+  { passive: true },
+);
+
+addEventListener(
+  "touchmove",
+  (e) => {
+    if (!touchMode) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === stickId) dragStick(t);
+      else if (t.identifier === lookId) {
+        // the same halving the mouse gets down the sights, and the player's setting
+        const s = LOOK_SENS * aim.sens;
+        yaw -= (t.clientX - lookX) * s;
+        pitch -= (t.clientY - lookY) * s;
+        pitch = THREE.MathUtils.clamp(pitch, -1.5, 1.5);
         lookX = t.clientX;
         lookY = t.clientY;
       }
@@ -10142,91 +9895,98 @@ addEventListener(
   { passive: true },
 );
 
-addEventListener(
-  "touchmove",
-  (e) => {
-    if (!touchMode || lookId === null) return;
-    for (const t of e.changedTouches) {
-      if (t.identifier !== lookId) continue;
-      yaw -= (t.clientX - lookX) * LOOK_SENS;
-      pitch -= (t.clientY - lookY) * LOOK_SENS;
-      pitch = THREE.MathUtils.clamp(pitch, -1.5, 1.5);
-      lookX = t.clientX;
-      lookY = t.clientY;
-    }
-  },
-  { passive: true },
-);
-
-addEventListener("touchend", (e) => {
-  for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null;
-});
+// a cancelled touch has to let go too, or the stick keeps walking you off
+const endTouch = (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookId) lookId = null;
+    if (t.identifier === stickId) stopStick();
+  }
+};
+addEventListener("touchend", endTouch);
+addEventListener("touchcancel", endTouch);
 
 /* ── the movement stick ── */
 
 let stickId = null;
 const stick = $("stick");
 const knob = $("stick-knob");
+// the stick's centre on screen while a thumb is on it, and the controls' zoom
+const stickAt = { x: 0, y: 0, z: 1 };
 
-stick.addEventListener(
-  "touchstart",
-  (e) => {
-    const t = e.changedTouches[0];
-    stickId = t.identifier;
-    dragStick(t);
-  },
-  { passive: true },
-);
+/*
+ * It lands under the thumb. A fixed stick only answered a thumb that came
+ * down inside its circle, so a thumb landing a little off it did nothing at
+ * all, and the circle drifted out from under it in a fight.
+ */
+function startStick(t) {
+  stickId = t.identifier;
+  // the controls can be zoomed down on a small screen; inside them, pixels are theirs
+  stickAt.z = parseFloat(getComputedStyle($("touch")).zoom) || 1;
+  const r = (stick.offsetWidth / 2) * stickAt.z;
+  stickAt.x = Math.max(r + 8, Math.min(innerWidth - r - 8, t.clientX));
+  stickAt.y = Math.max(r + 8, Math.min(innerHeight - r - 8, t.clientY));
+  stick.style.left = `${(stickAt.x - r) / stickAt.z}px`;
+  stick.style.top = `${(stickAt.y - r) / stickAt.z}px`;
+  stick.style.bottom = "auto";
+  stick.classList.add("live");
+  dragStick(t);
+}
 
-addEventListener(
-  "touchmove",
-  (e) => {
-    if (stickId === null) return;
-    for (const t of e.changedTouches) if (t.identifier === stickId) dragStick(t);
-  },
-  { passive: true },
-);
-
-addEventListener("touchend", (e) => {
-  for (const t of e.changedTouches) {
-    if (t.identifier !== stickId) continue;
-    stickId = null;
-    move2d.x = 0;
-    move2d.y = 0;
-    knob.style.transform = "translate(0,0)";
-  }
-});
+function stopStick() {
+  stickId = null;
+  move2d.x = 0;
+  move2d.y = 0;
+  knob.style.transform = "translate(0,0)";
+  stick.classList.remove("live", "running");
+  // back to where it rests
+  stick.style.left = stick.style.top = stick.style.bottom = "";
+}
 
 function dragStick(t) {
-  const r = stick.getBoundingClientRect();
-  const cx = r.left + r.width / 2;
-  const cy = r.top + r.height / 2;
-  let dx = t.clientX - cx;
-  let dy = t.clientY - cy;
-  const max = r.width / 2;
+  const max = (stick.offsetWidth / 2) * stickAt.z;
+  let dx = t.clientX - stickAt.x;
+  let dy = t.clientY - stickAt.y;
   const len = Math.hypot(dx, dy) || 1;
   if (len > max) {
     dx = (dx / len) * max;
     dy = (dy / len) * max;
   }
-  move2d.x = dx / max;
-  move2d.y = dy / max;
-  knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  // a little give in the middle, so a resting thumb does not creep
+  const live = len > max * 0.08;
+  move2d.x = live ? dx / max : 0;
+  move2d.y = live ? dy / max : 0;
+  knob.style.transform = `translate(${dx / stickAt.z}px, ${dy / stickAt.z}px)`;
+  // pushed far enough forward to run: the same line the movement uses
+  stick.classList.toggle("running", -move2d.y > 0.85);
 }
 
 /* ── the buttons ── */
 
 let fireTouchId = null;
+const pressed = new Map(); // touch → the button it went down on, for the pressed look
 
+/*
+ * Every finger that lands on a button presses it. This used to read only the
+ * event's first target, so two buttons hit in the same instant — JUMP and
+ * FIRE, say — pressed one of them.
+ */
 $("touch").addEventListener("touchstart", (e) => {
-  const el = e.target.closest("button[data-touch]");
-  if (!el) return;
-  e.preventDefault();
-  const what = el.dataset.touch;
+  let any = false;
+  for (const t of e.changedTouches) {
+    const el = t.target?.closest?.("button[data-touch]");
+    if (!el) continue;
+    any = true;
+    el.classList.add("down");
+    pressed.set(t.identifier, el);
+    pressButton(el.dataset.touch, t);
+  }
+  if (any) e.preventDefault();
+});
 
+function pressButton(what, t) {
   if (what === "fire") {
     game.triggerHeld = true;
-    fireTouchId = e.changedTouches[0].identifier;
+    fireTouchId = t.identifier;
   }
   if (what === "jump" && player.grounded && player.alive) {
     player.vy = 7.2;
@@ -10237,22 +9997,46 @@ $("touch").addEventListener("touchstart", (e) => {
   if (what === "aim") setAiming(!aim.held);
   if (what === "crouch") crouchHeld = !crouchHeld;
   if (what === "power") activatePower();
-  if (what === "lethal") throwEquipment(true);
-  if (what === "tactical") throwEquipment(false);
   if (what === "box") useBox();
   if (what === "withdraw" && nearThing?.kind === "bank") useBank(true);
-  if (what === "w1") switchWeapon(0);
-  if (what === "w2") switchWeapon(1);
-  if (what === "w3") switchWeapon(2);
+  // the three that had no button on a tablet at all
+  if (what === "knife" && (game.knifeCd ?? 0) <= 0) swing(weaponById("knife"));
+  if (what === "view") {
+    view.mode = (view.mode + 1) % VIEWS.length;
+    toast(VIEWS[view.mode].name.toUpperCase());
+  }
+  if (what === "drop") dropWeapon();
+  if (what === "start" && game.prep > 0) {
+    game.prep = 0;
+    banner(`WAVE ${game.wave}`, 2200);
+    toast("HERE THEY COME");
+    syncHud();
+  }
+  /*
+   * One per slot you are carrying, named by index rather than hard-wired to
+   * three. Three was right when a loadout was two guns and a knife; you can
+   * carry ten now, and the other seven were simply unreachable on a tablet.
+   */
+  if (what.startsWith("slot:")) switchWeapon(Number(what.slice(5)));
   if (what === "pause") {
     game.running = false;
-    ui.pause.classList.remove("hidden");
+    showPause();
   }
-});
+}
+
+/* Let go of the trigger. The touch FIRE button called this and it did not exist, so the gun never stopped. */
+function releaseTrigger() {
+  game.triggerHeld = false;
+}
 
 // released, cancelled, or the finger wandered off — either way, stop firing
 const endFireTouch = (e) => {
   for (const t of e.changedTouches) {
+    const el = pressed.get(t.identifier);
+    if (el) {
+      el.classList.remove("down");
+      pressed.delete(t.identifier);
+    }
     if (t.identifier === fireTouchId) {
       fireTouchId = null;
       releaseTrigger();
@@ -10271,8 +10055,14 @@ try {
   /* storage unavailable */
 }
 
-if (saved) applyDevice(saved);
-else askDevice();
+if (saved) {
+  applyDevice(saved);
+} else if ($("signin").classList.contains("hidden")) {
+  askDevice();
+} else {
+  // the sign-in is up: queue this behind it rather than drawing over it
+  devicePending = true;
+}
 
 document.body.addEventListener("click", (e) => {
   if (e.target.closest("#device-change")) askDevice();
@@ -10280,11 +10070,259 @@ document.body.addEventListener("click", (e) => {
 
 /* ── shop, tokens and revives ────────────────────────────────── */
 
-function renderShopButton() {
-  $("shop-sub").textContent = freebieReady()
-    ? "Daily reward waiting"
-    : `${shop.unlimited ? "∞" : shop.tokens} token${shop.tokens === 1 && !shop.unlimited ? "" : "s"}`;
+/*
+ * The coin road: where you are on it, what today pays, and — if the fifteen
+ * minutes are not in yet — how long is left. The road is the reason to come
+ * back, so what it owes you has to be legible before you earn it, not after.
+ */
+function roadHtml() {
+  const streak = nextStreak();
+  const pay = roadPayout(streak);
+  const left = roadPlayLeft();
+  const mins = Math.floor(left / 60);
+  const secs = Math.ceil(left % 60);
+
+  const line = pay.parts
+    .map((p) => (p.what === "day" ? `${p.coins} for the day` : `+${p.coins} for the ${p.what}`))
+    .join(" · ");
+
+  if (roadTakenToday()) {
+    return `<div class="road taken">
+      <span><b>Day ${shop.roadStreak}</b> of the coin road, taken. Come back tomorrow —
+        break the run and it starts again at one.</span>
+    </div>`;
+  }
+
+  if (left > 0) {
+    return `<div class="road waiting">
+      <span><b>Day ${streak}</b> is worth <b>${pay.total}</b> coins — ${line}.
+        Play ${mins}:${String(secs).padStart(2, "0")} more today to take it.</span>
+      <span class="road-bar"><i style="width:${
+        Math.round((playedToday() / ROAD_PLAY_NEEDED) * 100)
+      }%"></i></span>
+    </div>`;
+  }
+
+  return `<div class="road">
+    <span><b>Day ${streak}</b> of the coin road is ready — <b>${pay.total}</b> coins, ${line}.</span>
+    <button data-shop="road">TAKE ${pay.total}</button>
+  </div>`;
 }
+
+function renderShopButton() {
+  /*
+   * Three things it can say, in order of what you would want to know: the road
+   * is ready, the road is waiting on play time, or neither — in which case the
+   * token count is the useful number.
+   */
+  const left = roadPlayLeft();
+  $("shop-sub").textContent = roadReady()
+    ? `Coin road ready — day ${nextStreak()}, ${roadPayout(nextStreak()).total} coins`
+    : !roadTakenToday()
+      ? `Coin road: ${Math.ceil(left / 60)} min of play to go`
+      : `${shop.unlimited || shop.unlimitedFromCode ? "∞" : shop.tokens} token${shop.tokens === 1 && !(shop.unlimited || shop.unlimitedFromCode) ? "" : "s"}`;
+}
+
+/*
+ * Every AED button in the game goes through here.
+ *
+ * If payments are live it hands off to Stripe; if they are not it says exactly
+ * what is missing. The old message was "REAL MONEY PURCHASES ARE NOT BUILT
+ * YET" — true, and it told nobody what to do about it, including the person
+ * who has to do it.
+ */
+async function tryBuy(item, label, extra) {
+  const why = payBlockedBecause();
+  if (why) {
+    sfx.dryFire();
+    toast(label ? `${label}: ${why}` : why);
+    return;
+  }
+  const err = await startCheckout(item, extra);
+  if (err) {
+    sfx.dryFire();
+    toast(err);
+  }
+}
+
+/* ── starter weapons ─────────────────────────────────────────── */
+
+/*
+ * Which of the two slots the picker is filling. Kept out of the saved state:
+ * it is where you are looking, not what you own.
+ */
+let starterSlot = 0;
+
+/** Every gun the picker offers, in the order the catalogue prices them. */
+const starterGuns = () => WEAPONS.filter((w) => isStarterGun(w.id));
+
+function renderStarterButton() {
+  const live = maxSlots();
+  // naming ten guns would not fit, so past three it says how many instead
+  const names =
+    live <= 3
+      ? Array.from({ length: live }, (_, i) => weaponById(pickFor(i)).name).join(" · ")
+      : `${weaponById(pickFor(0)).name} + ${live - 1} more`;
+  $("starter-sub").textContent = `${names}${hasUpgrade() ? " · upgraded" : ""}`;
+}
+
+function renderStarter() {
+  $("starter-coins").textContent = wallet.coins;
+
+  // the picker only ever shows slots you can actually carry
+  const live = maxSlots();
+  if (starterSlot >= live) starterSlot = 0;
+
+  const slotHtml = Array.from({ length: live }, (_, n) => {
+    const w = weaponById(pickFor(n));
+    return `
+        <button class="st-slot ${starterSlot === n ? "on" : ""}" data-st="slot:${n}">
+          <span class="lab">SLOT ${n + 1}</span>
+          <span class="gun">${w.name}</span>
+        </button>`;
+  }).join("");
+
+  /*
+   * The carrying ladder. Each rung is locked until the one below it is held,
+   * and says so rather than just refusing when pressed.
+   */
+  const slotsHtml = SLOT_TIERS.map((t) => {
+    const held = hasSlotTier(t.slots);
+    const locked = slotLocked(t.slots);
+    return `
+      <button class="st-gun ${held ? "equipped" : locked ? "locked" : ""}"
+              data-st="slots:${t.slots}">
+        <span class="n">Carry ${t.slots}</span>
+        ${
+          held
+            ? `<span class="p own">OWNED</span>`
+            : locked
+              ? `<span class="p">needs Carry ${t.slots - 1}</span>`
+              : `<span class="p aed">${formatAed(slotPrice(t))} AED</span>`
+        }
+      </button>`;
+  }).join("");
+
+  const gunsHtml = starterGuns()
+    .map((w) => {
+      const price = gunPrice(w.id);
+      const have = ownsGun(w.id);
+      const equipped = pickFor(starterSlot) === w.id;
+      /*
+       * Three things a row can say, and they do not overlap: what it costs if
+       * you cannot have it yet, that it is in the slot you are looking at, or
+       * simply that you own it.
+       */
+      const real = isRealMoney(w.id);
+      const tag = equipped
+        ? `<span class="p eq">IN SLOT ${starterSlot + 1}</span>`
+        : have
+          ? `<span class="p own">OWNED</span>`
+          : real
+            ? `<span class="p aed">${price} AED</span>`
+            : `<span class="p">${price} COINS</span>`;
+      const only = STARTER_ONLY.has(w.id)
+        ? `<span class="p only">STARTER ONLY</span>`
+        : "";
+      return `
+        <button class="st-gun ${have ? "" : "locked"} ${equipped ? "equipped" : ""}"
+                data-st="gun:${w.id}">
+          <span class="n">${w.name}</span>
+          ${tag}
+          ${only}
+        </button>`;
+    })
+    .join("");
+
+  const up = hasUpgrade();
+  $("starter-body").innerHTML = `
+    <div class="st-slots">${slotHtml}</div>
+    <p class="st-note">
+      Pick the slot you want to fill, then choose a gun. The starter pistol is
+      free and always yours; everything else is bought once and kept.
+      <br />
+      Anything priced in AED — the money weapons below, the Arc series among them, and starting upgraded —
+      needs a payment provider and a server to verify it, which this build does
+      not have. Those prices are what they would cost.
+    </p>
+    <div class="st-grid">${gunsHtml}</div>
+
+    <p class="st-note" style="margin-top:22px">
+      <b>HOW MANY YOU CARRY</b> — ${live} of ${MAX_SLOTS}. Each step has to be
+      bought after the one below it. Reach them in game with the number keys,
+      1 to 9 and 0 for the tenth.
+    </p>
+    <div class="st-grid">${slotsHtml}</div>
+
+    <button class="st-up ${up ? "on" : ""}" data-st="upgrade">
+      <span class="n">${up ? "STARTING UPGRADED" : `START UPGRADED — ${formatAed(upgradePrice())} AED`}</span>
+      <span class="d">${
+        up
+          ? "Both guns come out of the ground already through the Upgrader — double damage, double ammo, less kick."
+          : "Both starting guns arrive already through the Upgrader, so wave one opens with double damage and double ammo."
+      }</span>
+    </button>`;
+}
+
+function openStarter() {
+  renderStarter();
+  $("starter").classList.remove("hidden");
+}
+
+function closeStarter() {
+  $("starter").classList.add("hidden");
+  renderStarterButton();
+}
+
+$("starter-btn").addEventListener("click", openStarter);
+$("starter-close").addEventListener("click", closeStarter);
+
+$("starter-body").addEventListener("click", (e) => {
+  const el = e.target.closest("button[data-st]");
+  if (!el) return;
+  const what = el.dataset.st;
+
+  if (what.startsWith("slot:")) {
+    starterSlot = Number(what.slice(5));
+    sfx.swap?.();
+  } else if (what.startsWith("gun:")) {
+    const id = what.slice(4);
+    if (ownsGun(id)) {
+      // owned already, so the click is a choice rather than a purchase
+      setPick(starterSlot, id);
+      sfx.unlock();
+    } else {
+      const result = buyGun(id, saveWallet);
+      if (result === "ok") {
+        setPick(starterSlot, id);
+        sfx.unlock();
+        toast(`${weaponById(id).name.toUpperCase()} UNLOCKED`);
+      } else if (result === "real-money") {
+        void tryBuy(`gun:${id}`, weaponById(id).name);
+      } else {
+        sfx.dryFire();
+        toast(`NEED ${gunPrice(id) - wallet.coins} MORE COINS`);
+      }
+    }
+  } else if (what.startsWith("slots:")) {
+    const n = Number(what.slice(6));
+    const result = buySlotTier(n);
+    sfx.dryFire();
+    if (result === "owned") toast(`ALREADY CARRYING ${n}`);
+    else if (result === "locked") toast(`BUY CARRY ${n - 1} FIRST`);
+    else void tryBuy(`slots:${n}`, `Carry ${n}`);
+  } else if (what === "upgrade") {
+    if (hasUpgrade()) {
+      sfx.dryFire();
+      toast("ALREADY YOURS");
+    } else {
+      void tryBuy("upgrade", "Start upgraded");
+    }
+  }
+
+  renderStarter();
+  renderStarterButton();
+});
 
 /*
  * What today's deal actually says. A named deal has to name the skin and its
@@ -10293,12 +10331,22 @@ function renderShopButton() {
  */
 function offerLine(offer) {
   if (offer.kind === "named") {
-    const skin = SKINS[namedDealIndex(SKINS.length)];
+    /*
+     * Ask skins.js which skin it is rather than working it out again here. The
+     * two had drifted: this line picked across every skin while the shop only
+     * discounts the ones buyable with coins, so the banner could name a skin
+     * the shop would not sell. It also quoted the rarity's own cost, which
+     * meant the deal was advertised at the ordinary price.
+     */
+    const skin = namedSkin();
     const r = rarityOf(skin.rarity);
-    return `${skin.name} — ${r.cost} ${r.currency === "aed" ? "AED" : "coins"}, today only.`;
+    const price = priceOfSkin(skin);
+    return `${skin.name} — ${price} coins instead of ${r.cost}, today only.`;
   }
   if (offer.kind === "bogo") {
-    return "Buy a skin and one a rung below comes with it — an OP brings a Special, a Special brings a Legendary, and so on down.";
+    // The examples have to be rarities you can actually buy: OP and Special
+    // are real-money, so "an OP brings a Special" describes nothing reachable.
+    return "Buy a skin and one a rung below comes with it, free — a Legendary brings an Epic, an Epic brings a Rare, and so on down.";
   }
   return offer.detail;
 }
@@ -10306,7 +10354,7 @@ function offerLine(offer) {
 function renderShop() {
   const offer = offerOfTheDay();
   $("shop-coins").textContent = wallet.coins;
-  $("shop-tokens").textContent = shop.unlimited ? "∞" : shop.tokens;
+  $("shop-tokens").textContent = shop.unlimited || shop.unlimitedFromCode ? "∞" : shop.tokens;
 
   $("shop-body").innerHTML = `
     <div class="offer">
@@ -10315,34 +10363,83 @@ function renderShop() {
       <div class="detail">${offerLine(offer)}</div>
     </div>
 
-    <div class="freebie ${freebieReady() ? "" : "taken"}">
-      <span>${
-        freebieReady()
-          ? "Your daily reward is waiting — 10, 25 or 50 coins, and one time in a hundred, 100."
-          : "Daily reward already claimed. Come back tomorrow."
-      }</span>
-      ${freebieReady() ? `<button data-shop="freebie">CLAIM</button>` : ""}
-    </div>
+    ${roadHtml()}
 
-    <div class="panel-label">TOKENS — one revive each, up to ${MAX_REVIVES} a game</div>
+    <div class="panel-label">TOKENS — one revive each, up to ${formatRevives(maxRevives())} a game${
+      vipHeld() ? ` (${vipHeld().name})` : ""
+    }</div>
     <div class="pack-grid">
       ${TOKEN_PACKS.map((p) => {
         const price = priceOf(p);
         const cut = p.aed !== price;
+        // the coin price is discounted too, and this is the only pack that has one
+        const coins = coinPriceOf(p);
+        const coinCut = coins !== null && coins !== p.coins;
         const label = p.tokens === Infinity ? "Unlimited" : `${p.tokens} token${p.tokens > 1 ? "s" : ""}`;
         return `
           <button class="pack ${p.tokens === Infinity ? "unlimited" : ""}" data-shop="pack:${p.id}">
             <span class="n">${label}</span>
-            ${p.coins ? `<span class="p">${p.coins} coins</span>` : ""}
-            <span class="p">${cut ? `<span class="was">${p.aed} AED</span> ` : ""}${price} AED</span>
+            ${
+              p.coins
+                ? `<span class="p">${coinCut ? `<span class="was">${p.coins}</span> ` : ""}${coins} coins</span>`
+                : ""
+            }
+            ${
+              p.aed
+                ? `<span class="p">${cut ? `<span class="was">${formatAed(p.aed)} AED</span> ` : ""}${formatAed(price)} AED</span>`
+                : ""
+            }
           </button>`;
       }).join("")}
     </div>
 
-    <div class="det-note warn" style="margin-top:18px">
-      Only the single token can be bought with coins. Real-money purchases need
-      a payment provider and a server to verify them, which this build does not
-      have — those prices are what they would cost.
+    <div class="panel-label">COINS — ${COINS_PER_AED} to the dirham, more the bigger you go</div>
+    <div class="pack-grid">
+      ${COIN_PACKS.map((p) => {
+        const price = coinPackPrice(p);
+        const cut = price !== p.aed;
+        return `
+          <button class="pack ${p.bonus >= 50 ? "unlimited" : ""}" data-shop="coins:${p.id}">
+            <span class="n">${p.coins.toLocaleString()} coins</span>
+            <span class="p">${
+              p.bonus > 0
+                ? `<b class="bonus">+${p.bonus}% bonus</b>`
+                : `${rateOf(p)} per AED`
+            }</span>
+            <span class="p">${
+              cut ? `<span class="was">${formatAed(p.aed)} AED</span> ` : ""
+            }${formatAed(price)} AED</span>
+          </button>`;
+      }).join("")}
+    </div>
+
+    <div class="panel-label">VIP — more revives in a single game</div>
+    <div class="pack-grid">
+      ${VIP_TIERS.map((t) => {
+        const held = hasVip(t.id);
+        const locked = vipLocked(t);
+        const price = vipPriceOf(t);
+        const cut = price !== t.aed;
+        const needs = VIP_TIERS.find((x) => x.id === t.requires);
+        return `
+          <button class="pack ${held ? "unlimited" : ""}" data-shop="vip:${t.id}">
+            <span class="n">${t.name}</span>
+            <span class="p">${formatRevives(t.revives)} revives a game</span>
+            <span class="p">${
+              held
+                ? "OWNED"
+                : locked
+                  ? `needs ${needs.name}`
+                  : `${cut ? `<span class="was">${formatAed(t.aed)} AED</span> ` : ""}${formatAed(price)} AED`
+            }</span>
+          </button>`;
+      }).join("")}
+    </div>
+
+    <div class="det-note ${payBlockedBecause() ? "warn" : ""}" style="margin-top:18px">
+      Only the single token can be bought with coins.
+      ${payBlockedBecause() ?? "Everything priced in AED is paid through Stripe, and arrives once Stripe confirms the payment."}
+      <br /><a href="terms.html" target="_blank" rel="noopener" style="color:#7fd1b9">Terms, refunds and contact</a>
     </div>`;
 }
 
@@ -10358,18 +10455,45 @@ $("shop-body").addEventListener("click", (e) => {
   if (!el) return;
   const what = el.dataset.shop;
 
-  if (what === "freebie") {
-    const got = claimFreebie();
+  if (what === "road") {
+    const got = claimRoad();
     if (got) {
-      earnCoins(got.coins);
+      earnCoins(got.total);
       sfx.unlock();
-      // the hundred is one roll in a hundred, and should feel like it
-      if (got.jackpot) {
-        banner("JACKPOT", 2600);
-        toast(`+${got.coins} COINS — ONE IN A HUNDRED`);
-      } else {
-        toast(`+${got.coins} COINS`);
-      }
+      /*
+       * A week, a month or a year of unbroken days is the whole point of the
+       * road, so it is announced rather than quietly added to the total.
+       */
+      const milestone = got.parts.find((p) => p.what !== "day");
+      if (milestone) banner(`${milestone.what.toUpperCase()} — DAY ${got.streak}`, 2800);
+      toast(`+${got.total} COINS · DAY ${got.streak} OF THE ROAD`);
+    } else {
+      sfx.dryFire();
+      const left = roadPlayLeft();
+      toast(
+        roadTakenToday()
+          ? "ALREADY TAKEN TODAY"
+          : `PLAY ${Math.ceil(left / 60)} MORE MINUTES FIRST`,
+      );
+    }
+  }
+
+  if (what.startsWith("coins:")) {
+    const pack = COIN_PACKS.find((p) => p.id === what.slice(6));
+    void tryBuy(`coins:${pack.id}`, `${pack.coins.toLocaleString()} coins`);
+  }
+
+  if (what.startsWith("vip:")) {
+    const tier = VIP_TIERS.find((t) => t.id === what.slice(4));
+    const result = buyVip(tier);
+    sfx.dryFire();
+    if (result === "owned") {
+      toast(`${tier.name.toUpperCase()} ALREADY YOURS — ${formatRevives(tier.revives)} REVIVES A GAME`);
+    } else if (result === "locked") {
+      const needs = VIP_TIERS.find((x) => x.id === tier.requires);
+      toast(`BUY ${needs.name.toUpperCase()} FIRST`);
+    } else {
+      void tryBuy(`vip:${tier.id}`, tier.name);
     }
   }
 
@@ -10380,10 +10504,10 @@ $("shop-body").addEventListener("click", (e) => {
       sfx.unlock();
     } else if (result === "poor") {
       sfx.dryFire();
-      toast(`NEED ${pack.coins - wallet.coins} MORE COINS`);
+      // quote the shortfall against today's price, which is what was charged
+      toast(`NEED ${coinPriceOf(pack) - wallet.coins} MORE COINS`);
     } else {
-      sfx.dryFire();
-      toast("REAL MONEY PURCHASES ARE NOT BUILT YET");
+      void tryBuy(`pack:${pack.id}`, pack.name ?? `${pack.tokens} tokens`);
     }
   }
 
@@ -10393,7 +10517,7 @@ $("shop-body").addEventListener("click", (e) => {
 
 /** Spend a token to get back up where you fell. */
 function reviveWithToken() {
-  if (game.revivesUsed >= MAX_REVIVES || !hasToken()) return;
+  if (game.revivesUsed >= maxRevives() || !hasToken()) return;
   if (!spendToken()) return;
 
   game.revivesUsed++;
@@ -10413,7 +10537,7 @@ function reviveWithToken() {
   clock.getDelta();
   grabMouse();
   sfx.unlock();
-  toast(`REVIVED — ${MAX_REVIVES - game.revivesUsed} LEFT THIS GAME`);
+  toast(`REVIVED — ${formatRevives(maxRevives() - game.revivesUsed)} LEFT THIS GAME`);
   syncHud();
   renderShopButton();
 }
@@ -10437,12 +10561,20 @@ $("revive-btn").addEventListener("click", reviveWithToken);
  */
 function syncCodeTokens() {
   const on = wallet.code.redeemed && wallet.code.active;
-  if (on && !shop.unlimited) grantUnlimited();
-  if (!on && shop.unlimited) revokeUnlimited();
+  if (on && !shop.unlimitedFromCode) grantUnlimited();
+  if (!on && shop.unlimitedFromCode) revokeUnlimited();
+  /*
+   * The VIP tiers follow the same switch. They are real-money items this
+   * build refuses, so the code is the only way to hold one — and switching
+   * the code off has to take them back with everything else it gave.
+   */
+  if (on && !shop.vipFromCode) grantVipFromCode();
+  if (!on && shop.vipFromCode) revokeVipFromCode();
 }
 syncCodeTokens();
 
 renderShopButton();
+renderStarterButton();
 
 /*
  * A window on the running game, for the smoke test in test/ — which drives a
@@ -10451,6 +10583,23 @@ renderShopButton();
  */
 if (import.meta.env.DEV) {
   window.__probe = {
+    // the fire modes and the look sensitivity, for testing them headlessly
+    inputPrefs,
+    sightOnZombie,
+    autoSight,
+    vmodels,
+    // the renderer and what the frame is drawn with, for calibrating by eye
+    renderer,
+    frameState,
+    lobbyState,
+    post,
+    sky,
+    get moonLight() {
+      return moonLight;
+    },
+    viewCam,
+    gfx,
+    buildComposer,
     game,
     player,
     zombies,
@@ -10471,15 +10620,89 @@ if (import.meta.env.DEV) {
     packCurrentWeapon,
     useBoxDirect: grantFromBox,
     useBank,
+    saveBank,
+    depositsOpen,
+    emailSignIn,
+    reloadShop,
+    claimRoad,
+    roadReady,
+    roadTakenToday,
+    roadPlayLeft,
+    roadPayout,
+    nextStreak,
+    addPlayTime,
+    playedToday,
+    claimWelcome,
+    ROAD_PLAY_NEEDED,
+    WELCOME_COINS,
+    openSignIn,
+    renderAccount,
+    signOut,
+    hasPassword,
+    checkPassword,
+    setPassword,
+    MIN_PASSWORD,
+    profileExists,
+    deleteProfile,
+    profiles,
+    renderLoadout,
+    syncViewmodels,
+    syncHud,
+    aim,
+    controls,
+    startReload,
+    switchWeapon,
+    VIEWS,
+    view,
     buildAtBench,
     placeTurbine,
     freePrisoner,
     weaponFor,
     magnifyOf,
-    attachedWeapon,
-    ATTACHMENTS,
     liveCap,
     scene,
+    // the knife: its viewmodel, the blade's stain and the bleed, so a test can
+    // check the thrust and the blood without a GPU to look at them with
+    // the starter loadout, so a test can buy, pick and seed a run headlessly
+    VIP_TIERS,
+    maxRevives,
+    vipLocked,
+    hasVip,
+    vipHeld,
+    formatRevives,
+    shop,
+    account,
+    signedIn,
+    profiles,
+    starter,
+    gunPrice,
+    gunCurrency,
+    isRealMoney,
+    ownsGun,
+    buyGun,
+    buyUpgrade,
+    hasUpgrade,
+    setPick,
+    pickFor,
+    maxSlots,
+    boughtSlots,
+    hasSlotTier,
+    slotLocked,
+    buySlotTier,
+    SLOT_TIERS,
+    UPGRADE_COST,
+    startingSlots,
+    BOX_POOL,
+    dropWeapon,
+    dropped,
+    updateDropped,
+    GUN_DROP_LIFE,
+    viewmodels,
+    paintKnife,
+    bleedFrom,
+    cutInHalf,
+    STAB_TIME,
+    SLASH_TIME,
     LIGHT_BUDGET,
     lavaPools,
     REDEEM_CODE,
@@ -10512,6 +10735,8 @@ if (import.meta.env.DEV) {
     resetGame,
     endGame,
     reviveWithToken,
+    buyPerk,
+    ownedPerks,
     shopState: shop,
     hasToken,
     STUCK_TIME,
@@ -10521,24 +10746,17 @@ if (import.meta.env.DEV) {
     lureActive,
     MAPS,
     ZOMBIE_MAPS,
-    MP_MAPS,
-    streaks,
-    SCORESTREAKS,
-    chosenStreaks,
-    rollDaily,
     offerOfTheDay,
     priceOf,
+    COIN_PACKS,
+    coinPackPrice,
+    rateOf,
+    buyCoins,
+    COINS_PER_AED,
+    offerOfTheDay,
     bogoReward,
     TOKEN_PACKS,
-    onMpSideRef: () => onMpSide,
-    toggleStreak,
-    STREAK_SLOTS,
-    useStreak,
-    awardStreakPoints,
-    uavUp,
-    sentries,
     explode,
-    bots,
     mapById,
     WEAPONS,
     aim,
@@ -10548,17 +10766,38 @@ if (import.meta.env.DEV) {
     zoomOf,
     camera,
     START_POINTS,
+    SKIP_POINTS,
+    waveHealth,
+    HP_PER_WAVE,
+    HP_CEILING,
+    spawnZombie,
+    WIN_WAVE,
+    winGame,
+    setStartWave,
+    earnCoins,
+    COINS_PER_WAVE,
+    startingPoints,
+    MAX_START_WAVE,
+    START_WAVE_CHOICES,
+    resetGame,
     fire,
     activatePower,
     power,
-    startDeathmatch,
     toLobby,
-    openMultiplayer,
-    pickMode,
-    showModePick,
     beginPlay,
   };
 }
 
 // Tell the watchdog in index.html that we got this far, so it stops waiting.
+/*
+ * The post chain and the lobby's own reflections, once the page is up. The
+ * lobby's environment is a separate bake so that changing map never takes it
+ * away.
+ */
+buildComposer();
+lobbyScene.environment = createSky().bakeEnvironment(renderer);
+
+// back from Stripe? Ask a few times; otherwise just once, for anything bought elsewhere
+void syncPurchases(returnedFromCheckout() ? 6 : 0);
+
 window.__started = true;

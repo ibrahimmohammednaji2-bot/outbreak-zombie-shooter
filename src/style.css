@@ -236,60 +236,6 @@ body {
   text-decoration: line-through;
 }
 
-/* party panel */
-.party-code {
-  font-size: 44px;
-  font-weight: 800;
-  letter-spacing: 14px;
-  text-align: center;
-  color: var(--accent);
-  padding: 10px 0 4px;
-  text-shadow: 0 0 24px rgba(127, 209, 185, 0.35);
-}
-
-.member-list { display: flex; flex-direction: column; gap: 6px; }
-
-.member {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 9px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.04);
-  font-size: 12px;
-  letter-spacing: 1px;
-}
-
-.kick {
-  padding: 4px 10px;
-  font-size: 10px;
-  letter-spacing: 2px;
-  border-radius: 3px;
-  border-color: rgba(214, 69, 69, 0.6);
-  color: #ff8a8a;
-}
-
-.kick:hover { background: var(--danger); color: #fff; }
-
-#party-code {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: 8px;
-  text-align: center;
-  padding: 9px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(0, 0, 0, 0.35);
-  color: var(--ink);
-}
-
-#party-code:focus { outline: none; border-color: var(--accent); }
-
 /* active power-ups */
 #bonus {
   position: absolute;
@@ -481,24 +427,36 @@ button.ghost:hover {
 
 #lobby-title {
   position: absolute;
-  top: 34px;
+  top: 26px;
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
-  font-size: 42px;
+  /* one line at any width: wrapping it pushed the help text down over the figure */
+  white-space: nowrap;
+  font-size: clamp(24px, 3.4vw, 42px);
   font-weight: 800;
-  letter-spacing: 14px;
+  letter-spacing: clamp(5px, 1vw, 14px);
   text-shadow: 0 4px 24px rgba(0, 0, 0, 0.85);
   pointer-events: none;
 }
 
 #lobby-title small {
   display: block;
-  margin-top: 8px;
+  margin: 8px auto 0;
+  max-width: min(640px, 52vw);
+  white-space: normal;
   font-size: 11px;
   font-weight: 400;
-  letter-spacing: 2px;
+  letter-spacing: 1.5px;
+  line-height: 1.5;
   opacity: 0.4;
+}
+
+/* a short window has no room for the key list above the figure */
+@media (max-height: 640px) {
+  #lobby-title small {
+    display: none;
+  }
 }
 
 #lobby-buttons {
@@ -743,7 +701,8 @@ button.ghost:hover {
 #skins-btn {
   position: absolute;
   left: 50%;
-  top: 27%;
+  /* under the dais rather than across the figure's chest */
+  bottom: 26px;
   transform: translateX(-50%);
   padding: 9px 26px;
   font-size: 12px;
@@ -763,7 +722,8 @@ button.ghost:hover {
 
 /* ── skins screen ────────────────────────────────────────────── */
 
-#skins {
+#skins,
+#starter {
   position: fixed;
   inset: 0;
   z-index: 22;
@@ -777,9 +737,10 @@ button.ghost:hover {
   backdrop-filter: blur(6px);
 }
 
-#skins.hidden { display: none; }
+#skins.hidden, #starter.hidden { display: none; }
 
-#skins-head {
+#skins-head,
+#starter-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -787,20 +748,122 @@ button.ghost:hover {
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-#skins-head h2 {
+/* ── starter weapons ─────────────────────────────────────────── */
+
+#starter-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 28px 40px;
+}
+
+.st-slots {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.st-slot {
+  flex: 1 1 220px;
+  text-align: left;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e9edf3;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.st-slot.on {
+  border-color: #ffc94a;
+  background: rgba(255, 201, 74, 0.1);
+}
+
+.st-slot .lab {
+  font-size: 10px;
+  letter-spacing: 3px;
+  opacity: 0.55;
+}
+
+.st-slot .gun {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.st-note {
+  font-size: 12px;
+  opacity: 0.6;
+  margin: 10px 0 16px;
+  line-height: 1.5;
+}
+
+.st-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px;
+}
+
+.st-gun {
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: #e9edf3;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.st-gun:hover { border-color: rgba(255, 255, 255, 0.3); }
+.st-gun.locked { opacity: 0.72; }
+.st-gun.equipped { border-color: #ffc94a; background: rgba(255, 201, 74, 0.08); }
+
+.st-gun .n { font-size: 14px; font-weight: 700; }
+.st-gun .p { font-size: 11px; letter-spacing: 1px; opacity: 0.75; }
+.st-gun .p.own { color: #5fd77a; }
+.st-gun .p.eq { color: #ffc94a; }
+.st-gun .p.only { color: #ff8fd2; }
+.st-gun .p.aed { color: #ff5fd2; }
+
+.st-up {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e9edf3;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.st-up.on { border-color: #5fd77a; background: rgba(95, 215, 122, 0.1); }
+.st-up .n { font-size: 15px; font-weight: 800; letter-spacing: 1px; }
+.st-up .d { font-size: 12px; opacity: 0.65; line-height: 1.5; }
+
+#skins-head h2,
+#starter-head h2 {
   font-size: 26px;
   letter-spacing: 10px;
   font-weight: 800;
 }
 
-#wallet {
+#wallet,
+#starter-wallet {
   margin-left: auto;
   margin-right: 20px;
   font-size: 16px;
   letter-spacing: 3px;
 }
 
-#wallet b { color: #ffc94a; font-size: 20px; }
+#wallet b,
+#starter-wallet b { color: #ffc94a; font-size: 20px; }
 
 /* left half chooses, right half shows */
 #skins-split {
@@ -1031,177 +1094,6 @@ button.ghost:hover {
 
 /* ══ MULTIPLAYER ═════════════════════════════════════════════ */
 
-#mp-btn {
-  position: absolute;
-  top: 172px;
-  left: 30px;
-  width: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  align-items: flex-start;
-  padding: 12px 14px;
-  border-radius: 8px;
-  letter-spacing: normal;
-  border-color: rgba(255, 140, 40, 0.55);
-  background: rgba(20, 10, 4, 0.8);
-  color: var(--ink);
-  backdrop-filter: blur(8px);
-}
-
-#mp-btn:hover { background: rgba(255, 140, 40, 0.18); color: var(--ink); }
-.mp-title { font-size: 13px; letter-spacing: 3px; color: #ff8c28; font-weight: 800; }
-.mp-sub { font-size: 10px; opacity: 0.55; font-weight: 400; }
-
-/* the create-a-class screen */
-#mp {
-  position: fixed;
-  inset: 0;
-  z-index: 24;
-  display: flex;
-  flex-direction: column;
-  padding: 22px 30px 20px;
-  background:
-    linear-gradient(rgba(6, 6, 8, 0.93), rgba(6, 6, 8, 0.97)),
-    repeating-linear-gradient(115deg, #12141a 0 22px, #0d0f14 22px 44px);
-  color: #e6e6e6;
-}
-
-#mp.hidden { display: none; }
-
-.mp-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-
-#mp-name {
-  font: inherit;
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: 2px;
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  color: #fff;
-  padding: 0 2px 4px;
-  width: 340px;
-}
-
-#mp-name:hover { border-bottom-color: rgba(255, 140, 40, 0.4); }
-#mp-name:focus { outline: none; border-bottom-color: #ff8c28; }
-
-.mp-points { display: flex; align-items: center; gap: 12px; }
-
-#mp-pips { display: flex; gap: 4px; }
-
-#mp-pips i {
-  width: 42px;
-  height: 7px;
-  background: #2a2c33;
-  display: block;
-}
-
-#mp-pips i.on { background: #ff8c28; }
-
-#mp-count { font-size: 15px; font-weight: 700; letter-spacing: 1px; color: #ff8c28; min-width: 52px; }
-
-#mp-classes { display: flex; gap: 6px; margin: 14px 0 12px; }
-
-.mp-class {
-  padding: 6px 16px;
-  font-size: 11px;
-  letter-spacing: 2px;
-  border-radius: 0;
-  border-color: rgba(255, 255, 255, 0.16);
-  color: rgba(255, 255, 255, 0.6);
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.mp-class.on { border-color: #ff8c28; color: #ff8c28; background: rgba(255, 140, 40, 0.12); }
-
-.mp-grid {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  overflow-y: auto;
-}
-
-.mp-col { display: flex; flex-direction: column; gap: 12px; }
-
-.mp-box { border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(0, 0, 0, 0.35); }
-
-.mp-box h3 {
-  font-size: 10px;
-  letter-spacing: 3px;
-  font-weight: 600;
-  padding: 7px 10px;
-  color: rgba(255, 255, 255, 0.55);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.mp-slot {
-  width: 100%;
-  text-align: left;
-  letter-spacing: normal;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  color: #e6e6e6;
-  padding: 16px 14px;
-  min-height: 92px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-}
-
-.mp-slot:hover { background: rgba(255, 140, 40, 0.12); color: #fff; }
-.mp-slot .pick { font-size: 19px; letter-spacing: 1px; }
-.mp-slot .pick.empty { color: rgba(255, 255, 255, 0.35); font-size: 14px; }
-.mp-slot .hint { font-size: 10px; opacity: 0.4; }
-
-.att-row { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid rgba(255, 255, 255, 0.1); }
-
-.att-cell {
-  min-height: 56px;
-  border-right: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 0;
-  letter-spacing: normal;
-  border-top: none;
-  border-bottom: none;
-  border-left: none;
-  background: transparent;
-  color: #e6e6e6;
-  font-size: 10px;
-  padding: 6px;
-  line-height: 1.4;
-}
-
-.att-cell:last-child { border-right: none; }
-.att-cell:hover { background: rgba(255, 140, 40, 0.14); color: #fff; }
-.att-cell.locked { opacity: 0.25; }
-.att-cell .empty { opacity: 0.3; font-size: 18px; }
-
-/* right column rows */
-.mp-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 12px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(0, 0, 0, 0.35);
-  width: 100%;
-  text-align: left;
-  letter-spacing: normal;
-  color: #e6e6e6;
-  border-radius: 0;
-}
-
-.mp-row:hover { background: rgba(255, 140, 40, 0.12); color: #fff; }
-.mp-row .label { font-size: 10px; letter-spacing: 3px; opacity: 0.5; }
-.mp-row .value { font-size: 16px; letter-spacing: 1px; }
-.mp-row .value.empty { font-size: 12px; opacity: 0.4; }
-
 .shield {
   width: 48px;
   height: 54px;
@@ -1210,63 +1102,7 @@ button.ghost:hover {
   clip-path: polygon(50% 0, 100% 18%, 100% 66%, 50% 100%, 0 66%, 0 18%);
 }
 
-.mp-row.filled .shield { background: #ff8c28; }
-
 .square { width: 48px; height: 40px; flex: none; background: #23262c; }
-.mp-row.filled .square { background: #ff8c28; }
-
-.mp-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding-top: 14px;
-}
-
-#mp-status { font-size: 11px; letter-spacing: 1px; opacity: 0.6; flex: 1; text-align: center; }
-
-#mp-find {
-  padding: 13px 34px;
-  font-size: 14px;
-  letter-spacing: 4px;
-  border-color: #ff8c28;
-  color: #ff8c28;
-}
-
-#mp-find:hover:not(:disabled) { background: #ff8c28; color: #12100c; }
-
-/* picker */
-#mp-picker {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(4, 4, 6, 0.85);
-}
-
-#mp-picker.hidden { display: none; }
-
-.picker-panel {
-  width: min(720px, 92%);
-  max-height: 80%;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid rgba(255, 140, 40, 0.4);
-  background: #0c0e12;
-}
-
-.picker-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.picker-head h3 { font-size: 13px; letter-spacing: 4px; color: #ff8c28; }
-
-#picker-list { overflow-y: auto; padding: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
 .pick-item {
   text-align: left;
@@ -1286,49 +1122,6 @@ button.ghost:hover {
 .pick-item .d { font-size: 10px; opacity: 0.5; }
 .pick-item.none .n { color: rgba(255, 255, 255, 0.45); }
 
-.mp-opp { display: flex; align-items: center; gap: 6px; }
-.mp-opp .label { font-size: 9px; letter-spacing: 3px; opacity: 0.4; margin-right: 4px; }
-
-.opp {
-  padding: 7px 14px;
-  font-size: 10px;
-  letter-spacing: 2px;
-  border-radius: 0;
-  border-color: rgba(255, 255, 255, 0.18);
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.opp.on { border-color: #ff8c28; color: #ff8c28; background: rgba(255, 140, 40, 0.12); }
-
-#scoreboard {
-  position: absolute;
-  top: 22px;
-  right: 30px;
-  min-width: 200px;
-  font-size: 12px;
-  letter-spacing: 1px;
-  background: rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  padding: 8px 10px;
-}
-
-.score-row { display: flex; justify-content: space-between; gap: 14px; padding: 2px 0; opacity: 0.8; }
-.score-row.you { opacity: 1; color: #ff8c28; font-weight: 700; }
-
-#respawning {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: rgba(60, 6, 6, 0.25);
-}
-
-#respawning .big { font-size: 42px; font-weight: 800; letter-spacing: 8px; color: var(--danger); }
-#respawning .small-txt { margin-top: 10px; letter-spacing: 3px; opacity: 0.8; }
-
 #flash {
   position: fixed;
   inset: 0;
@@ -1338,14 +1131,22 @@ button.ghost:hover {
   z-index: 8;
 }
 
-#equip-line {
-  margin-top: 8px;
-  font-size: 12px;
-  letter-spacing: 3px;
-  opacity: 0.7;
-}
-
-/* ══ TOUCH CONTROLS ══════════════════════════════════════════ */
+/* ══ TOUCH CONTROLS ══════════════════════════════════════════
+ *
+ * Laid out for two thumbs on a tablet held in landscape.
+ *
+ *   left thumb   the stick, which lands wherever the thumb does anywhere in
+ *                the left of the screen; push it to the top to run
+ *   right thumb  a big trigger in the corner, and the five things you press
+ *                in a fight on an arc around it, one thumb-roll away — the
+ *                trigger also turns the camera if you drag it, so you can
+ *                shoot and aim with the same thumb
+ *   above that   USE, which lights up when there is something to use
+ *   tucked away  power, view and drop, small, under the minimap
+ *
+ * The arc is worked out from the trigger's centre (126 px in from the right
+ * and up from the bottom) at a radius of 128 px, one button every 36°.
+ */
 
 #touch {
   position: fixed;
@@ -1354,109 +1155,203 @@ button.ghost:hover {
   pointer-events: none;
   touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 #touch.hidden { display: none; }
 #touch > * { pointer-events: auto; }
 
+/* the stick rests in the corner, and moves to where the left thumb lands */
 #stick {
   position: absolute;
-  left: 30px;
-  bottom: 30px;
-  width: 168px;
-  height: 168px;
+  left: 44px;
+  bottom: 44px;
+  width: 156px;
+  height: 156px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  background: rgba(0, 0, 0, 0.3);
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.3) 72%);
+  opacity: 0.5;
+  pointer-events: none; /* the whole left of the screen is the stick, not just this */
+  transition: opacity 0.2s;
 }
+#stick.live { opacity: 1; transition: none; }
+/* pushed far enough forward to run */
+#stick.running { border-color: rgba(255, 201, 74, 0.85); box-shadow: 0 0 18px rgba(255, 201, 74, 0.35); }
 
 #stick-knob {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 74px;
-  height: 74px;
-  margin: -37px 0 0 -37px;
+  width: 68px;
+  height: 68px;
+  margin: -34px 0 0 -34px;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.55);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
+#stick.running #stick-knob { background: rgba(255, 220, 140, 0.8); }
 
 /* every control is a round glass disc */
 .tbtn {
   position: absolute;
-  width: 74px;
-  height: 74px;
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 2px;
   font-size: 8px;
+  font-weight: 700;
   letter-spacing: 1.5px;
-  border: 2px solid rgba(255, 255, 255, 0.4);
-  background: rgba(12, 12, 14, 0.45);
-  color: rgba(255, 255, 255, 0.9);
+  border: 2px solid rgba(255, 255, 255, 0.36);
+  background: rgba(12, 12, 14, 0.4);
+  color: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(6px);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+  transition: transform 0.06s, background 0.06s;
+  /* the page's own buttons have 34 px of side padding: it made every disc an oval */
+  padding: 0;
 }
+
+/* and a hover colour, which a tablet leaves stuck on after a tap */
+.tbtn:hover { background: rgba(12, 12, 14, 0.4); color: rgba(255, 255, 255, 0.92); }
 
 .tbtn span { font-size: 22px; line-height: 1; }
-.tbtn:active { background: rgba(255, 255, 255, 0.4); color: #10131a; }
+/* pressed: set from the touch itself, because :active is unreliable on a tablet */
+.tbtn.down { background: rgba(255, 255, 255, 0.42); color: #10131a; transform: scale(0.93); }
+/* latched on: AIM and CROUCH stay down until pressed again */
+.tbtn.on { background: rgba(74, 163, 255, 0.3); border-color: #4aa3ff; color: #4aa3ff; }
 
+/* the trigger, in the corner, showing what is left in the gun */
 .tbtn.fire {
-  right: 118px;
-  bottom: 118px;
-  width: 116px;
-  height: 116px;
+  right: 60px;
+  bottom: 60px;
+  width: 132px;
+  height: 132px;
   font-size: 10px;
-  border-color: rgba(255, 255, 255, 0.75);
-  background: rgba(20, 20, 22, 0.5);
+  border-color: rgba(255, 255, 255, 0.72);
+  background: rgba(20, 20, 22, 0.42);
+}
+.tbtn.fire span { font-size: 36px; }
+.tbtn.fire b { font-size: 13px; letter-spacing: 1px; margin-top: 3px; opacity: 0.9; font-variant-numeric: tabular-nums; }
+.tbtn.fire.reloading { opacity: 0.55; }
+.tbtn.fire.empty b { color: #ff6a5a; }
+
+/* the arc round it, knife at the top right down to crouch at the bottom left */
+.tbtn.a-knife { right: 20px; bottom: 198px; }
+.tbtn.a-jump { right: 96px; bottom: 220px; }
+.tbtn.a-aim { right: 171px; bottom: 193px; }
+.tbtn.a-reload { right: 215px; bottom: 127px; }
+.tbtn.a-crouch { right: 212px; bottom: 48px; }
+
+/* using things: above the arc, and lit when there is something in reach */
+.tbtn.use { right: 150px; bottom: 300px; }
+.tbtn.use.ready {
+  border-color: #ffc94a;
+  color: #ffc94a;
+  box-shadow: 0 0 20px rgba(255, 201, 74, 0.5);
+  animation: use-ready 1.2s ease-in-out infinite;
+}
+@keyframes use-ready {
+  50% { box-shadow: 0 0 6px rgba(255, 201, 74, 0.25); }
+}
+.tbtn.take { right: 232px; bottom: 300px; border-color: rgba(255, 201, 74, 0.75); color: #ffc94a; }
+
+/* the rarely pressed ones, small, in a column under the minimap */
+.tbtn.side { right: 30px; width: 58px; height: 58px; font-size: 7px; }
+.tbtn.side span { font-size: 18px; }
+.tbtn.sd1 { top: 276px; border-color: rgba(255, 201, 74, 0.75); color: #ffc94a; }
+.tbtn.sd2 { top: 344px; }
+.tbtn.sd3 { top: 412px; }
+
+/* a shorter screen has no room for the column: it becomes a row beside the map */
+@media (max-height: 700px) {
+  .tbtn.side { top: 110px; }
+  .tbtn.sd1 { right: 214px; }
+  .tbtn.sd2 { right: 282px; }
+  .tbtn.sd3 { right: 350px; }
 }
 
-.tbtn.fire span { font-size: 34px; }
+/* only while a skipped run is getting ready */
+.tbtn.start {
+  left: 50%;
+  top: 64px;
+  transform: translateX(-50%);
+  width: auto;
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 23px;
+  flex-direction: row;
+  gap: 8px;
+  font-size: 11px;
+  border-color: #ffc94a;
+  color: #ffc94a;
+}
+.tbtn.start span { font-size: 15px; }
+.tbtn.start.down { transform: translateX(-50%) scale(0.95); }
 
-/* the cluster around the trigger */
-.tbtn.c1 { right: 34px; bottom: 236px; }
-.tbtn.c2 { right: 34px; bottom: 150px; }
-.tbtn.c3 { right: 244px; bottom: 150px; }
-.tbtn.c4 { right: 244px; bottom: 236px; }
-/* latched on, because a tablet has nothing to hold down */
-.tbtn.c4.on { background: rgba(74, 163, 255, 0.3); border-color: #4aa3ff; color: #4aa3ff; }
-
-/* utility column up the right edge */
-.tbtn.s1 { right: 34px; top: 120px; border-color: rgba(255, 201, 74, 0.75); color: #ffc94a; }
-.tbtn.s2 { right: 34px; top: 208px; }
-.tbtn.s3 { right: 34px; top: 296px; }
-.tbtn.s4 { right: 34px; top: 384px; }
-.tbtn.s5 { right: 34px; top: 472px; border-color: rgba(255, 201, 74, 0.75); color: #ffc94a; }
-
-.tbtn.pause { left: 26px; top: 22px; width: 54px; height: 54px; }
+.tbtn.pause { left: 24px; top: 20px; width: 54px; height: 54px; }
 .tbtn.pause span { font-size: 16px; }
 
+/* the weapons you carry, named, along the bottom between the two thumbs */
 #tswitch {
   position: absolute;
   left: 50%;
-  bottom: 26px;
+  bottom: 16px;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+  max-width: min(86vw, calc(100vw - 600px));
 }
 
 .tslot {
-  width: 60px;
-  height: 44px;
-  border-radius: 6px;
-  font-size: 15px;
-  font-weight: 700;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  background: rgba(12, 12, 14, 0.45);
+  width: 76px;
+  height: 50px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 2px solid rgba(255, 255, 255, 0.32);
+  background: rgba(12, 12, 14, 0.42);
   color: #fff;
   backdrop-filter: blur(6px);
+  /* without this the button's padding left 4 px inside, and the name vanished */
+  padding: 0;
+  letter-spacing: 1px;
 }
+.tslot:hover { background: rgba(12, 12, 14, 0.42); color: #fff; }
+.tslot b { font-size: 15px; line-height: 1; }
+.tslot small {
+  max-width: 68px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.tslot.on { border-color: #ffc94a; color: #ffc94a; }
+.tslot.down { background: rgba(255, 255, 255, 0.42); color: #10131a; }
 
-.tslot:active { background: rgba(255, 255, 255, 0.4); color: #10131a; }
+/*
+ * The rest of the HUD makes room. Health goes to the top left beside pause,
+ * out from under the stick; the ammo is on the trigger and the weapon names
+ * are on the slot buttons, so the desktop's ammo corner and name row go.
+ */
+body.touch #hud-left { left: 92px; top: 30px; bottom: auto; }
+body.touch #hud-right,
+body.touch #loadout { display: none; }
+body.touch #power-btn { bottom: 78px; }
+body.touch #prompt { bottom: 136px; }
 
 /* ── shop ────────────────────────────────────────────────────── */
 
@@ -1598,240 +1493,308 @@ button.ghost:hover {
   background: rgba(6, 10, 8, 0.55);
 }
 
-/* ── the multiplayer lobby ─────────────────────────────────────
-   Menu down the left, who is playing on the right, and the map in the
-   corner: the shape of a console lobby, where the list is the page rather
-   than a panel floating on top of one. */
-#mplobby {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  background:
-    radial-gradient(ellipse at 70% 60%, rgba(30, 46, 68, 0.5), transparent 60%),
-    #05070c;
-  color: #e8efe6;
-  padding: 48px 56px;
-  overflow: auto;
-}
-.mpl-title {
-  font-size: 42px;
-  font-weight: 300;
-  letter-spacing: 6px;
-  margin-bottom: 34px;
-}
-.mpl-menu { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.mpl-item {
-  background: none;
-  border: 0;
-  padding: 7px 0;
-  font: inherit;
-  font-size: 21px;
-  letter-spacing: 3px;
-  color: #7f8c95;
-  cursor: pointer;
-  transition: color 0.12s;
-}
-.mpl-item:hover, .mpl-item:focus-visible { color: #fff; }
-.mpl-item.head { color: #e8efe6; }
-.mpl-hint { margin-top: 16px; font-size: 13px; color: #6d7a82; letter-spacing: 1px; }
-.mpl-hint::before { content: "▸ "; }
-
-.mpl-players { position: absolute; top: 96px; right: 56px; text-align: right; }
-.mpl-count { font-size: 15px; letter-spacing: 1px; color: #c8d2d8; }
-.mpl-list { list-style: none; margin-top: 10px; }
-.mpl-list li { font-size: 15px; letter-spacing: 1px; color: #9fb0ba; padding: 3px 0; }
-.mpl-list li b { color: #fff; font-weight: 500; }
-
-.mpl-card { position: absolute; left: 56px; bottom: 48px; width: 300px; }
-.mpl-thumb {
-  height: 150px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background:
-    linear-gradient(160deg, rgba(120, 150, 170, 0.35), rgba(10, 16, 24, 0.9)),
-    repeating-linear-gradient(90deg, rgba(255,255,255,0.05) 0 2px, transparent 2px 6px);
-}
-.mpl-cardname { margin-top: -46px; padding: 0 12px 10px; position: relative; text-align: right; }
-.mpl-cardname b { display: block; font-size: 17px; letter-spacing: 2px; }
-.mpl-cardname span { font-size: 12px; letter-spacing: 2px; color: #b9c6cd; }
-
-.mpl-back {
-  position: absolute;
-  right: 56px;
-  bottom: 48px;
-  background: none;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  color: #c8d2d8;
-  padding: 9px 22px;
-  font: inherit;
-  letter-spacing: 3px;
-  cursor: pointer;
-}
-.mpl-back:hover { border-color: #fff; color: #fff; }
-
-/* ── the mode picker, before anything else ─────────────────────── */
-#mode-pick {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  background: radial-gradient(ellipse at center, #0d1710, #04060a 70%);
-}
-.mode-title { font-size: 54px; font-weight: 800; letter-spacing: 12px; }
-.mode-sub { color: #7d8c80; letter-spacing: 3px; margin-bottom: 34px; }
-.mode-row { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; }
-.mode-card {
-  width: 300px;
-  padding: 30px 26px;
-  text-align: left;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 12px;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-.mode-card:hover, .mode-card:focus-visible {
-  border-color: var(--accent);
-  background: rgba(127, 209, 185, 0.08);
-}
-.mode-card b { display: block; font-size: 22px; letter-spacing: 4px; margin-bottom: 10px; }
-.mode-card span { color: #93a599; font-size: 14px; line-height: 1.55; }
-
-/* the device question is asked before anything else, so it sits over the
-   mode picker rather than under it */
+/* the device question sits over the main screen, not under it */
 #device { z-index: 60; }
-
-/* what you have earned, and how far off the next one is */
-#streaks {
-  position: absolute;
-  left: 34px;
-  top: 96px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  letter-spacing: 2px;
-}
-#streaks b {
-  color: #5fd77a;
-  background: rgba(95, 215, 122, 0.12);
-  border-left: 3px solid #5fd77a;
-  padding: 4px 9px;
-}
-#streaks span { color: #93a599; padding-left: 3px; }
-
-/* choosing your three */
-#streak-pick {
-  position: fixed;
-  inset: 0;
-  z-index: 45;
-  background: #05070c;
-  padding: 44px 56px;
-  overflow: auto;
-}
-#streak-pick h2 { font-size: 30px; letter-spacing: 6px; }
-#streak-pick .sub { color: #7d8c80; letter-spacing: 2px; margin-bottom: 24px; }
-.streak-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
-.streak-card {
-  text-align: left;
-  padding: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 8px;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.streak-card.on { border-color: #5fd77a; background: rgba(95, 215, 122, 0.1); }
-.streak-card b { display: block; letter-spacing: 2px; }
-.streak-card .cost { color: #ffc94a; font-family: ui-monospace, monospace; font-size: 13px; }
-.streak-card .blurb { display: block; margin-top: 6px; color: #93a599; font-size: 12px; line-height: 1.5; }
-.streak-foot { display: flex; align-items: center; gap: 16px; margin-top: 24px; letter-spacing: 2px; color: #93a599; }
-
-/* ── the mode picker, made worth looking at ─────────────────────
-   Two cards, each carrying the colour of the game behind it — green for the
-   dark and the waves, blue for the daylight and the bots — so the choice
-   reads before the words are. */
-.mode-row { gap: 26px; }
-.mode-card {
-  position: relative;
-  width: 330px;
-  padding: 0 0 22px;
-  overflow: hidden;
-  border-radius: 14px;
-  transition: transform 0.14s ease-out, border-color 0.14s, box-shadow 0.14s;
-}
-.mode-card:hover, .mode-card:focus-visible {
-  transform: translateY(-3px);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-}
-.mode-art {
-  display: block;
-  height: 128px;
-  margin-bottom: 18px;
-}
-.mode-card.zombies .mode-art {
-  background:
-    radial-gradient(circle at 30% 70%, rgba(95, 215, 122, 0.35), transparent 60%),
-    linear-gradient(160deg, #16311f, #0a1710 70%);
-}
-.mode-card.mp .mode-art {
-  background:
-    radial-gradient(circle at 70% 30%, rgba(90, 160, 220, 0.35), transparent 60%),
-    linear-gradient(160deg, #17293c, #0a1119 70%);
-}
-.mode-card b, .mode-desc, .mode-meta { padding: 0 22px; }
-.mode-card.zombies:hover, .mode-card.zombies:focus-visible { border-color: #5fd77a; }
-.mode-card.mp:hover, .mode-card.mp:focus-visible { border-color: #5aa0dc; }
-.mode-desc { display: block; color: #93a599; font-size: 14px; line-height: 1.55; }
-.mode-meta {
-  display: block;
-  margin-top: 14px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
-  letter-spacing: 1px;
-  color: #6d7a72;
-}
+/*
+ * Above the device question, which is z-index 60 and was drawn straight over
+ * the top of it — so on a first visit you were asked how you were playing and
+ * never saw that you had been asked to sign in at all. Signing in comes first
+ * now, and the device question follows once it is answered.
+ */
+#signin { z-index: 70; }
 
 /* on a phone the two cards stack rather than running off the side */
-@media (max-width: 760px) {
-  .mode-title { font-size: 34px; letter-spacing: 6px; text-align: center; }
-  .mode-row { flex-direction: column; align-items: center; }
-  .mode-card { width: min(92vw, 380px); }
-  .mode-art { height: 96px; }
-}
-
-/* back to the mode picker: the only way between the two games now */
-#lobby-back {
-  position: absolute;
-  left: 34px;
-  bottom: 30px;
-  background: none;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #c8d2d8;
-  padding: 9px 20px;
-  font: inherit;
-  letter-spacing: 3px;
-  cursor: pointer;
-  z-index: 2;
-}
-#lobby-back:hover { border-color: var(--accent); color: #fff; }
 
 /*
- * The sign-in panel, taken out of the game.
+ * The sign-in panel, put back.
  *
- * Progress is kept on the device either way, so an account bought a player
- * nothing here — and a portal will not host a game that runs its own accounts.
- * Hidden rather than cut out: ten places still write to these elements, and
- * deleting them would mean ten chances to break something that works. They are
- * unreachable, which is what was asked for.
+ * It was hidden here with `display: none !important` when sign-in was taken
+ * out of the game — the elements were left in place because ten things still
+ * write to them, and only made unreachable. That rule is why the panel could
+ * be opened, have its buttons wired and be told to show itself, and still
+ * never appear: nothing in JavaScript can beat an `!important` on display.
+ *
+ * It is wanted again, so the rule is gone rather than fought with. The account
+ * box comes back with it; that is the only way to sign out or switch profile.
  */
-#account-box,
-#signin {
-  display: none !important;
+
+/* ── sign in: Google, Apple, or an email ─────────────────────── */
+
+.sso {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.sso-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: #e9edf3;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+}
+
+.sso-btn:hover { border-color: rgba(255, 255, 255, 0.36); background: rgba(255, 255, 255, 0.08); }
+.sso-btn:disabled { cursor: default; opacity: 0.55; }
+
+.sso-mark {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 14px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.sso-mark.google { background: #fff; color: #4285f4; }
+.sso-mark.apple { background: #fff; color: #000; font-size: 15px; }
+
+.sso-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 14px;
+  font-size: 10px;
+  letter-spacing: 3px;
+  opacity: 0.4;
+}
+
+.sso-or::before,
+.sso-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* ── the typed starting wave ─────────────────────────────────── */
+
+.wave-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+#wave-input {
+  width: 128px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: #e9edf3;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+#wave-input:focus { outline: none; border-color: var(--accent, #ffc94a); }
+
+.opt-go {
+  padding: 10px 18px;
+  font: inherit;
+  letter-spacing: 3px;
+  color: #e9edf3;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+}
+
+.opt-go:hover { border-color: var(--accent, #ffc94a); color: #fff; }
+.wave-readout { font-size: 12px; opacity: 0.7; }
+.wave-readout b { color: #ffc94a; }
+.opt-grid.small .opt { padding: 8px 10px; }
+.opt-grid.small .t { font-size: 13px; }
+
+/* the ending */
+#won .panel { text-align: center; }
+#won-title { color: #ffc94a; letter-spacing: 8px; }
+#won-line { font-style: italic; opacity: 0.75; letter-spacing: 2px; }
+
+/* ── profiles, with a delete beside each ─────────────────────── */
+
+#profile-list { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.profile-row { display: inline-flex; align-items: stretch; }
+
+.profile-del {
+  padding: 0 9px;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #9aa4b2;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-left: none;
+  cursor: pointer;
+}
+
+.profile-del:hover { color: #ff6b6b; border-color: rgba(255, 107, 107, 0.6); }
+.profile-del.armed {
+  color: #10131a;
+  background: #ff6b6b;
+  border-color: #ff6b6b;
+  font-weight: 800;
+}
+
+/* ── the coin road ───────────────────────────────────────────── */
+
+.road {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid rgba(255, 201, 74, 0.45);
+  background: rgba(255, 201, 74, 0.07);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.road b { color: #ffc94a; }
+.road.taken { border-color: rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.03); opacity: 0.7; }
+.road.taken b { color: #9aa4b2; }
+.road.waiting { border-color: rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.04); }
+
+.road button {
+  margin-left: auto;
+  padding: 9px 18px;
+  font: inherit;
+  letter-spacing: 2px;
+  color: #10131a;
+  background: #ffc94a;
+  border: none;
+  cursor: pointer;
+}
+
+.road-bar {
+  flex: 1 1 100%;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  display: block;
+}
+
+.road-bar i { display: block; height: 100%; background: #ffc94a; }
+.pack .bonus { color: #5fd77a; font-weight: 800; }
+
+/* ── the view through a scope ─────────────────────────────── */
+#scope {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  /* the tube: black everywhere but a round field of view, with a soft edge */
+  background: radial-gradient(circle at 50% 50%, transparent 0, transparent 37vmin, rgba(0, 0, 0, 0.85) 39vmin, #000 41vmin);
+}
+#scope::before,
+#scope::after {
+  /* the crosshairs, thin in the middle and thick towards the edge, as a real reticle is */
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: linear-gradient(90deg, #000 0, #000 30%, rgba(0, 0, 0, 0.9) 30%, rgba(0, 0, 0, 0.9) 70%, #000 70%);
+  transform: translate(-50%, -50%);
+}
+#scope::before {
+  width: 80vmin;
+  height: 2px;
+}
+#scope::after {
+  width: 2px;
+  height: 80vmin;
+  background: linear-gradient(180deg, #000 0, #000 30%, rgba(0, 0, 0, 0.9) 30%, rgba(0, 0, 0, 0.9) 70%, #000 70%);
+}
+#scope i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: #ff3b2a;
+  box-shadow: 0 0 6px rgba(255, 60, 40, 0.9);
+}
+
+/* ── settings in the pause menu, and the frame counter ─────────── */
+
+#pause .panel {
+  max-height: 92vh;
+  overflow-y: auto;
+}
+#pause-settings {
+  width: min(560px, 82vw);
+  margin: 26px auto 0;
+  text-align: left;
+}
+#pause-settings .opt-grid.small {
+  grid-template-columns: repeat(4, 1fr);
+}
+@media (max-width: 640px) {
+  #pause-settings .opt-grid.small {
+    grid-template-columns: 1fr 1fr !important;
+  }
+}
+
+#fps {
+  position: fixed;
+  left: 10px;
+  top: 8px;
+  z-index: 60;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #9cf5c8;
+  font: 600 11px/1.3 ui-monospace, Consolas, monospace;
+  letter-spacing: 1px;
+  pointer-events: none;
+}
+
+/* ── the sensitivity slider in the settings ───────────────────── */
+
+.sens-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.sens-name { font-size: 13px; letter-spacing: 2px; }
+.sens-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sens-val {
+  min-width: 52px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+/* a lone switch in its row (Auto Aim, Sound) spans it, even where the row is squeezed into two columns */
+.opt-grid.small > .opt:only-child { grid-column: 1 / -1; }
+
+/* a phone on its side: the same layout a size smaller, and the map moved up into the corner out of its way */
+@media (max-height: 520px) {
+  #touch { zoom: 0.7; }
+  body.touch #minimap { width: 104px; height: 104px; top: 10px; right: 10px; }
+  body.touch #power-btn { bottom: 52px; }
+  body.touch #prompt { bottom: 96px; }
 }

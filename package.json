@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "build:portal": "PORTAL=1 vite build --outDir dist-portal",
-    "build:web": "PORTAL=1 vite build --outDir web/public/game --emptyOutDir"
+    "build:web": "PORTAL=1 vite build --outDir web/public/game --emptyOutDir",
+    "start": "node server/server.js"
   },
   "keywords": [],
   "author": "",

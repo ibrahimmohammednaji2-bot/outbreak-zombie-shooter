@@ -74,6 +74,14 @@
               "The game did not start",
               "No error was reported, so this is most likely WebGL being unavailable or out of memory on this device."
             );
+            // A slow device can still get there. If it does, take the notice
+            // back down rather than leave it over a game that is running.
+            var wait = setInterval(function () {
+              if (!window.__started) return;
+              clearInterval(wait);
+              var el = document.getElementById("crash");
+              if (el && el.innerHTML.indexOf("did not start") !== -1) el.style.display = "none";
+            }, 500);
           }
         }, 10000);
       })();
@@ -88,6 +96,8 @@
 
     <div id="hud" class="hidden">
       <div id="crosshair"><span></span><span></span><span></span><span></span></div>
+      <!-- looking through a scope: the glass is clear, the rest of the world is the tube -->
+      <div id="scope" class="hidden"><i></i></div>
 
       <div id="hud-left">
         <div id="health-wrap">
@@ -100,7 +110,6 @@
         <div id="weapon-name">Pistol</div>
         <div id="ammo"><span id="mag">12</span><span id="reserve">/ 90</span></div>
         <div id="reloading" class="hidden">RELOADING</div>
-        <div id="equip-line"></div>
       </div>
 
       <div id="hud-top">
@@ -116,39 +125,11 @@
       </button>
       <div id="loadout"></div>
       <div id="bonus"></div>
-      <div id="scoreboard" class="hidden"></div>
-      <div id="streaks" class="hidden"></div>
-      <div id="respawning" class="hidden">
-        <div class="big">ELIMINATED</div>
-        <div class="small-txt">Respawning in <span id="respawn-in">3</span></div>
-      </div>
 
       <canvas id="minimap" width="164" height="164"></canvas>
       <div id="prompt" class="hidden"></div>
       <div id="toast"></div>
       <div id="banner"></div>
-    </div>
-
-    <!-- the first thing you see: which of the two games you want -->
-    <div id="mode-pick">
-      <h1 class="mode-title">ZOMBIE ATTACK</h1>
-      <p class="mode-sub">Two games. Pick one.</p>
-      <div class="mode-row">
-        <button class="mode-card zombies" data-mode="zombies">
-          <span class="mode-art" aria-hidden="true"></span>
-          <b>ZOMBIES</b>
-          <span class="mode-desc">Hold out against endless waves. Perks, the mystery
-            box, the The Upgrader and a way out if you can find it.</span>
-          <span class="mode-meta">5 maps · 1 player</span>
-        </button>
-        <button class="mode-card mp" data-mode="mp">
-          <span class="mode-art" aria-hidden="true"></span>
-          <b>MULTIPLAYER</b>
-          <span class="mode-desc">Free-for-all against bots. Build a class, take
-            three scorestreaks, and fight over somewhere small.</span>
-          <span class="mode-meta">18 maps · 37 weapons</span>
-        </button>
-      </div>
     </div>
 
     <!-- main screen: character in the middle, buttons bottom-right -->
@@ -158,8 +139,8 @@
         <small>W A S D walk · Double-tap W to run · Shift crouch · Mouse look ·
           Hold left click to fire · Hold right click for the sights ·
           Space jump · R reload · E power ·
-          1 2 3 weapons · Z lethal · X tactical ·
-          F box, perks, doors and wall guns · Q knife · C view · G scorestreak · Esc pause</small>
+          1–0 weapons ·
+          F box, perks, doors and wall guns · Q knife · V drop weapon · B start wave early · C view · I inspect · Esc pause</small>
       </div>
 
       <div id="device-line"></div>
@@ -174,16 +155,14 @@
 
       <div id="lobby-panel" class="hidden"></div>
 
-      <button id="lobby-back">◂ BACK</button>
-
       <div id="lobby-buttons">
-        <button id="party-btn" class="stack-btn">
-          <span class="sb-title">PARTY</span>
-          <span class="sb-sub" id="party-sub">Not in a party</span>
-        </button>
         <button id="settings-btn" class="stack-btn">
-          <span class="sb-title">MODE · MAP · DIFFICULTY</span>
+          <span class="sb-title">MAP · DIFFICULTY · SETTINGS</span>
           <span class="sb-sub" id="settings-sub"></span>
+        </button>
+        <button id="starter-btn" class="stack-btn">
+          <span class="sb-title">STARTER WEAPONS</span>
+          <span class="sb-sub" id="starter-sub"></span>
         </button>
         <button id="play-btn" class="play-btn">START GAME</button>
       </div>
@@ -205,115 +184,68 @@
 
     <!-- on-screen controls, tablets only -->
     <div id="touch" class="hidden">
+      <!-- the left thumb: the stick goes wherever it lands, anywhere in the left of the screen -->
       <div id="stick"><div id="stick-knob"></div></div>
 
-      <button class="tbtn fire" data-touch="fire"><span>❱</span>FIRE</button>
+      <!-- the right thumb: the trigger, which also turns the camera if you drag it,
+           and everything you press in a fight on an arc around it -->
+      <button class="tbtn fire" id="t-fire" data-touch="fire"><span>❱</span>FIRE<b id="t-ammo"></b></button>
+      <button class="tbtn a-knife" data-touch="knife"><span>🗡</span>KNIFE</button>
+      <button class="tbtn a-jump" data-touch="jump"><span>⤒</span>JUMP</button>
+      <button class="tbtn a-aim" id="t-aim" data-touch="aim"><span>◎</span>AIM</button>
+      <button class="tbtn a-reload" data-touch="reload"><span>⟳</span>RELOAD</button>
+      <button class="tbtn a-crouch" id="t-crouch" data-touch="crouch"><span>⤓</span>CROUCH</button>
 
-      <button class="tbtn c1" data-touch="jump"><span>⤒</span>JUMP</button>
-      <button class="tbtn c2" data-touch="crouch"><span>⤓</span>CROUCH</button>
-      <button class="tbtn c3" data-touch="reload"><span>⟳</span>RELOAD</button>
-      <button class="tbtn c4" id="t-aim" data-touch="aim"><span>◎</span>AIM</button>
-
-      <button class="tbtn s1" data-touch="power"><span>✦</span>POWER</button>
-      <button class="tbtn s2" id="t-lethal" data-touch="lethal"><span>◉</span>LETHAL</button>
-      <button class="tbtn s3" id="t-tactical" data-touch="tactical"><span>◍</span>TACT</button>
-      <button class="tbtn s4" data-touch="box"><span>▣</span>USE</button>
+      <!-- above the arc: USE lights up when there is something in reach -->
+      <button class="tbtn use" id="t-use" data-touch="box"><span>▣</span>USE</button>
       <!-- only shown while you are stood at the bank -->
-      <button class="tbtn s5 hidden" id="t-bank" data-touch="withdraw"><span>↩</span>TAKE</button>
+      <button class="tbtn take hidden" id="t-bank" data-touch="withdraw"><span>↩</span>TAKE</button>
 
-      <div id="tswitch">
-        <button class="tslot" data-touch="w1">1</button>
-        <button class="tslot" data-touch="w2">2</button>
-        <button class="tslot" data-touch="w3">3</button>
-      </div>
+      <!-- the rarely pressed ones, small, under the minimap -->
+      <button class="tbtn side sd1" data-touch="power"><span>✦</span>POWER</button>
+      <button class="tbtn side sd2" data-touch="view"><span>◐</span>VIEW</button>
+      <button class="tbtn side sd3" data-touch="drop"><span>⤵</span>DROP</button>
+
+      <!-- only while a skipped run is getting ready -->
+      <button class="tbtn start hidden" id="t-start" data-touch="start"><span>▶</span>START WAVE</button>
+
+      <!-- filled from the slots you are actually carrying, up to ten -->
+      <div id="tswitch"></div>
 
       <button class="tbtn pause" data-touch="pause"><span>❙❙</span></button>
     </div>
     <div id="signin" class="overlay hidden">
       <div class="panel">
         <h1 class="small">SIGN IN</h1>
-        <p class="sub">Pick a name. Your coins, skins and codes are kept under it.</p>
+        <p class="sub">So your coins, skins and weapons are kept.</p>
+
+        <div class="sso">
+          <button class="sso-btn" id="google-btn">
+            <span class="sso-mark google">G</span>
+            <span>Continue with Google</span>
+          </button>
+          <button class="sso-btn" id="apple-btn">
+            <span class="sso-mark apple">&#63743;</span>
+            <span>Continue with Apple</span>
+          </button>
+        </div>
+
+        <div class="sso-or"><span>or use an email</span></div>
+
+        <div class="code-row" style="margin-bottom:8px">
+          <input id="name-input" type="email" placeholder="you@example.com" maxlength="64"
+                 autocomplete="email" spellcheck="false" />
+        </div>
         <div class="code-row" style="margin-bottom:14px">
-          <input id="name-input" type="text" placeholder="your name" maxlength="18"
-                 autocomplete="off" spellcheck="false" />
+          <input id="pass-input" type="password" placeholder="password" maxlength="64"
+                 autocomplete="current-password" spellcheck="false" />
         </div>
         <div id="profile-list"></div>
         <div class="nav">
-          <button id="signin-go">SIGN IN</button>
-          <button class="ghost" id="signin-cancel">CANCEL</button>
+          <button id="signin-go">CONTINUE</button>
+          <button class="ghost" id="signin-cancel">PLAY AS GUEST</button>
         </div>
         <p class="note" id="signin-note"></p>
-      </div>
-    </div>
-
-    <!-- create a class -->
-    <!-- the multiplayer lobby: menu down the left, players on the right,
-         and the map you are about to play in the corner -->
-    <div id="mplobby" class="hidden">
-      <h1 class="mpl-title">LOCAL</h1>
-
-      <nav class="mpl-menu" aria-label="Multiplayer">
-        <button class="mpl-item head" data-mpl="start">START MATCH</button>
-        <button class="mpl-item" data-mpl="setup">SETUP GAME</button>
-        <button class="mpl-item" data-mpl="bots">SETUP BOTS</button>
-        <button class="mpl-item" data-mpl="class">CREATE A CLASS</button>
-        <button class="mpl-item" data-mpl="streaks">SCORESTREAKS</button>
-        <p class="mpl-hint" id="mpl-hint">Begin the game.</p>
-      </nav>
-
-      <div class="mpl-players">
-        <p class="mpl-count"><span id="mpl-count">2</span> Players (8 Max)</p>
-        <ol class="mpl-list" id="mpl-list"></ol>
-      </div>
-
-      <div class="mpl-card">
-        <div class="mpl-thumb" id="mpl-thumb"></div>
-        <div class="mpl-cardname">
-          <b id="mpl-map">FOREST</b>
-          <span id="mpl-mode">FREE-FOR-ALL</span>
-        </div>
-      </div>
-
-      <button class="mpl-back" id="mpl-back">BACK</button>
-    </div>
-
-    <div id="streak-pick" class="hidden"></div>
-
-    <div id="mp" class="hidden">
-      <div class="mp-head">
-        <input id="mp-name" maxlength="16" spellcheck="false" autocomplete="off" />
-        <div class="mp-points">
-          <div id="mp-pips"></div>
-          <span id="mp-count">10/10</span>
-        </div>
-      </div>
-
-      <div id="mp-classes"></div>
-
-      <div class="mp-grid">
-        <div class="mp-col" id="mp-left"></div>
-        <div class="mp-col" id="mp-right"></div>
-      </div>
-
-      <div class="mp-foot">
-        <button class="ghost" id="mp-back">BACK</button>
-        <div class="mp-opp">
-          <span class="label">OPPONENTS</span>
-          <button class="opp on" data-opp="bots">BOTS</button>
-          <button class="opp" data-opp="real">REAL PLAYERS</button>
-        </div>
-        <div id="mp-status"></div>
-        <button id="mp-find">FIND MATCH</button>
-      </div>
-
-      <div id="mp-picker" class="hidden">
-        <div class="picker-panel">
-          <div class="picker-head">
-            <h3 id="picker-title">CHOOSE</h3>
-            <button class="ghost" id="picker-close">CLOSE</button>
-          </div>
-          <div id="picker-list"></div>
-        </div>
       </div>
     </div>
 
@@ -338,12 +270,42 @@
       </div>
     </div>
 
+    <!-- what you drop in holding, bought with coins -->
+    <div id="starter" class="hidden">
+      <div id="starter-head">
+        <h2>STARTER WEAPONS</h2>
+        <div id="starter-wallet"><b id="starter-coins">0</b> COINS</div>
+        <button id="starter-close" class="ghost">BACK</button>
+      </div>
+      <div id="starter-body"></div>
+    </div>
+
     <div id="pause" class="overlay hidden">
       <div class="panel">
         <h1>PAUSED</h1>
         <div class="btn-row">
           <button id="resume-btn">RESUME</button>
           <button id="quit-btn" class="ghost">MAIN MENU</button>
+        </div>
+        <!-- graphics and sound, without leaving the game to change them -->
+        <div id="pause-settings"></div>
+      </div>
+    </div>
+
+    <!-- frames a second, when it is switched on in the settings -->
+    <div id="fps" class="hidden"></div>
+
+    <!-- the end of the game, for anyone who actually gets there -->
+    <div id="won" class="overlay hidden">
+      <div class="panel">
+        <h1 id="won-title">YOU REALLY DID IT</h1>
+        <p class="sub" id="won-line">but why?</p>
+        <p class="sub">
+          Wave <b id="won-wave">10001</b> · <b id="won-kills">0</b> kills
+        </p>
+        <div class="btn-row">
+          <button id="won-again">PLAY AGAIN</button>
+          <button id="won-menu" class="ghost">MAIN MENU</button>
         </div>
       </div>
     </div>

@@ -26,6 +26,8 @@ jobs:
       - run: npm run build
         env:
           GITHUB_PAGES: "true"
+          # the payment server, from Settings → Secrets and variables → Actions → Variables
+          VITE_PAY_SERVER: ${{ vars.PAY_SERVER }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

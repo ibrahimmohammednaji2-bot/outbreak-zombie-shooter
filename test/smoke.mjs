@@ -38,6 +38,20 @@ process.on("unhandledRejection", (e) => {
 });
 
 const page = await browser.newPage();
+
+/*
+ * The graphics preset is guessed from the machine, and a desktop guesses High:
+ * thousand-pixel texture bakes and the whole post chain, which software WebGL
+ * takes minutes over. This test checks the game, not the picture, so it pins
+ * the cheapest preset. Set SMOKE_GFX to test another one.
+ */
+await page.evaluateOnNewDocument((g) => {
+  try {
+    localStorage.setItem("za:gfx", g);
+  } catch {
+    /* storage refused: the game falls back to its guess */
+  }
+}, process.env.SMOKE_GFX ?? JSON.stringify({ level: 0, texture: 64, msaa: 0 }));
 // Small: software WebGL is fill-rate bound, and a quarter of the pixels is
 // several times the framerate — which is how much game time this test gets.
 await page.setViewport({ width: 480, height: 320 });
@@ -85,12 +99,6 @@ step("device picker");
 await page.evaluate(() => {
   const b = document.querySelector('#device button[data-device="laptop"]');
   if (b) b.click();
-});
-
-step("pick zombies from the mode screen");
-await page.evaluate(() => {
-  const z = document.querySelector('#mode-pick [data-mode="zombies"]');
-  if (z) z.click();
 });
 
 step("start a game");
@@ -546,44 +554,6 @@ const guns = await page.evaluate(() => {
 });
 for (const b of guns) note(`weapon threw when fired — ${b}`);
 
-// ── a free-for-all has to start, and must not be selling perks ──
-step("free-for-all starts clean");
-const dm = await page.evaluate(() => {
-  const p = window.__probe;
-  try {
-    p.startDeathmatch();
-  } catch (e) {
-    return { error: e.message };
-  }
-  const out = {
-    machines: p.perkMachines.length,
-    boxes: p.mysteryBoxes.length,
-    barriers: p.barriers.length,
-    wallGuns: p.wallBuys.length,
-    pack: p.packMachines.length,
-    bank: p.bankTellers.length,
-    running: p.game.running,
-    zombieHud: ["points-label", "wave-label", "remaining-label"]
-      .filter((id) => !document.getElementById(id).classList.contains("hidden"))
-      .join(", "),
-  };
-  p.toLobby();
-  return out;
-});
-if (dm.error) note(`free-for-all threw on start — ${dm.error}`);
-else {
-  if (!dm.running) note("free-for-all started but the game was not running");
-  if (dm.machines) note(`${dm.machines} perk machines placed in a free-for-all`);
-  // none of the points economy belongs in a mode that has no points
-  if (dm.boxes) note(`${dm.boxes} mystery boxes in a free-for-all`);
-  if (dm.barriers) note(`${dm.barriers} paid barriers in a free-for-all`);
-  if (dm.wallGuns) note(`${dm.wallGuns} wall guns in a free-for-all`);
-  if (dm.pack) note("a Pack-a-Punch in a free-for-all");
-  if (dm.bank) note("a bank in a free-for-all");
-  // points, waves and how many are left mean nothing in a free-for-all
-  if (dm.zombieHud) note(`the zombies HUD is showing in a free-for-all: ${dm.zombieHud}`);
-}
-
 // ── the shop ──
 step("shop opens and the daily reward pays out");
 const shopOk = await page.evaluate(() => {
@@ -851,7 +821,7 @@ const sights = await page.evaluate(async () => {
   const p = window.__probe;
   p.game.mapId = "forest";
   p.resetGame();
-  p.beginPlay(); // the free-for-all test above left us on the main screen
+  p.beginPlay();
   const startPoints = p.game.points;
 
   const withSights = p.WEAPONS.filter((w) => p.hasSights(w)).map((w) => w.id);
@@ -1267,270 +1237,6 @@ else {
   if (!/TOKEN/i.test(code.message)) note("the code says nothing about the tokens it grants");
 }
 
-/*
- * Attachments have to change the gun, and change it in the direction they
- * claim. Each one is fitted on its own and compared against the bare weapon.
- */
-step("every attachment changes the gun it is fitted to")
-const atts = await page.evaluate(() => {
-  const p = window.__probe;
-  const base = p.weaponFor({ id: "m27" });
-  const out = { checked: 0, wrong: [], inert: [] };
-
-  const expect = {
-    quickdraw: (w) => w.adsMul < 1,
-    acog: (w) => w.zoomMul > 1 && w.adsMul > 1,
-    hybrid: (w) => w.zoomMul > 1,
-    varzoom: (w) => w.zoomMul > 1,
-    targetfinder: (w) => w.adsMul > 1,
-    cpu: (w) => w.spread < base.spread,
-    suppressor: (w) => w.damage < base.damage,
-    brake: (w) => w.recoil < base.recoil,
-    longbarrel: (w) => w.damage > base.damage,
-    grip: (w) => w.spread < base.spread && w.recoil < base.recoil,
-    laser: (w) => w.spread < base.spread,
-    fmj: (w) => w.damage > base.damage,
-    extmag: (w) => w.mag > base.mag,
-    fastmag: (w) => w.reload < base.reload,
-    stock: (w) => w.adsWalk > 1,
-    selectfire: (w) => w.auto === true,
-  };
-
-  for (const a of p.ATTACHMENTS) {
-    const w = p.attachedWeapon("m27", [a.id]);
-    const check = expect[a.id];
-    if (!check) { out.inert.push(a.id); continue; }
-    out.checked++;
-    if (!check(w)) out.wrong.push(a.id);
-  }
-
-  // and two together stack rather than one winning
-  const both = p.attachedWeapon("m27", ["grip", "brake"]);
-  out.stacks = both.recoil < p.attachedWeapon("m27", ["grip"]).recoil;
-  return out;
-});
-step(`  ${atts.checked} checked, ${atts.inert.length} with no stats of their own`);
-for (const id of atts.wrong) note(`the ${id} attachment does not change the gun the way it claims`);
-if (!atts.stacks) note("two attachments do not stack — one is overwriting the other");
-
-// ── the multiplayer lobby ──
-step("the multiplayer lobby opens and its menu works")
-const lobby = await page.evaluate(async () => {
-  const p = window.__probe;
-  p.toLobby();
-  p.openMultiplayer();
-  const el = document.getElementById("mplobby");
-  const out = {
-    open: !el.classList.contains("hidden"),
-    items: [...el.querySelectorAll("[data-mpl]")].map((b) => b.textContent.trim()),
-    players: el.querySelectorAll("#mpl-list li").length,
-    map: document.getElementById("mpl-map")?.textContent ?? "",
-  };
-
-  // create a class has to reach the class screen, and back has to return
-  el.querySelector('[data-mpl="class"]').click();
-  out.toClass = !document.getElementById("mp").classList.contains("hidden");
-  document.getElementById("mp-back").click();
-  out.backToLobby = !el.classList.contains("hidden") &&
-    document.getElementById("mp").classList.contains("hidden");
-
-  document.getElementById("mpl-back").click();
-  out.closed = el.classList.contains("hidden");
-  return out;
-});
-step(`  ${lobby.items.length} items, ${lobby.players} players, map ${lobby.map}`);
-if (!lobby.open) note("the multiplayer lobby did not open");
-if (lobby.items.length !== 5) note(`the lobby has ${lobby.items.length} menu items, expected 5`);
-if (!lobby.players) note("the lobby lists no players");
-if (!lobby.toClass) note("create a class did not open the class screen");
-if (!lobby.backToLobby) note("backing out of the class screen did not return to the lobby");
-if (!lobby.closed) note("the lobby would not close");
-
-/*
- * The two sides keep their own maps. A zombies map needs somewhere to run a
- * horde in circles; a multiplayer map wants to be small enough to find people
- * in. Neither list may leak into the other.
- */
-step("multiplayer and zombies have separate maps")
-const split = await page.evaluate(() => {
-  const p = window.__probe;
-  const out = {
-    zombie: p.ZOMBIE_MAPS.map((m) => m.id),
-    mp: p.MP_MAPS.map((m) => m.id),
-    leaked: p.ZOMBIE_MAPS.filter((m) => m.mp).map((m) => m.id),
-  };
-  // a free-for-all must land on a multiplayer map whatever was picked before
-  p.game.mapId = "forest";
-  p.startDeathmatch();
-  out.dmMap = p.game.mapId;
-  out.dmIsMp = p.MP_MAPS.some((m) => m.id === p.game.mapId);
-  out.props = p.obstacles.length;
-  p.toLobby();
-  return out;
-});
-step(`  zombies: ${split.zombie.join(", ")} · multiplayer: ${split.mp.join(", ")}`);
-if (split.leaked.length) note(`${split.leaked.join(", ")} is offered to zombies and should not be`);
-if (!split.mp.length) note("there are no multiplayer maps");
-if (!split.dmIsMp) note(`a free-for-all started on ${split.dmMap}, which is not a multiplayer map`);
-if (split.props < 150) note(`Nuketown only has ${split.props} solid props`);
-
-// every multiplayer map has to build and be worth walking about in
-for (const id of split.mp) {
-  const built = await page.evaluate((mid) => {
-    const p = window.__probe;
-    p.game.mapId = mid;
-    p.resetGame();
-    return { props: p.obstacles.length, start: p.MAPS.find((m) => m.id === mid).start };
-  }, id);
-  if (built.props < 120) note(`${id} only has ${built.props} solid props`);
-}
-
-/*
- * The two sides never share a screen after the picker, and the map cannot
- * follow you across. Starting zombies straight after a free-for-all used to
- * host a horde on Nuketown.
- */
-step("the mode picker keeps the two games apart")
-const modes = await page.evaluate(() => {
-  const p = window.__probe;
-  p.toLobby();
-
-  p.showModePick();
-  const out = { pickerUp: !document.getElementById("mode-pick").classList.contains("hidden") };
-
-  p.pickMode("mp");
-  out.mpLobby = !document.getElementById("mplobby").classList.contains("hidden");
-  out.zombieLobbyHidden = document.getElementById("lobby").classList.contains("hidden");
-
-  // a free-for-all leaves the map on Nuketown; zombies must not inherit it
-  p.game.mapId = "nuketown";
-  p.pickMode("zombies");
-  out.afterZombies = p.game.mapId;
-  out.zombieMapOk = !p.mapById(p.game.mapId).mp;
-  out.mpLobbyHidden = document.getElementById("mplobby").classList.contains("hidden");
-  return out;
-});
-if (!modes.pickerUp) note("the mode picker does not show");
-if (!modes.mpLobby) note("picking multiplayer did not open its lobby");
-if (!modes.zombieLobbyHidden) note("the zombies menu is still up behind multiplayer");
-if (!modes.zombieMapOk) note(`picking zombies left the map on ${modes.afterZombies}, a multiplayer map`);
-if (!modes.mpLobbyHidden) note("the multiplayer lobby is still up behind zombies");
-
-// ── scorestreaks ──
-step("scorestreaks are earned and can be called")
-const streaks = await page.evaluate(async () => {
-  const p = window.__probe;
-  p.game.mapId = "nuketown";
-  p.startDeathmatch();
-  const out = { costs: p.SCORESTREAKS.map((s) => s.cost) };
-
-  // a hundred a kill, so four hundred and twenty five is five kills
-  for (let i = 0; i < 5; i++) p.awardStreakPoints(100);
-  out.earnedFirst = [...p.streaks.earned];
-
-  p.useStreak();
-  out.uav = p.uavUp();
-  out.spent = p.streaks.earned.length === 0;
-
-  // enough for the sentry, then call it and see it exist
-  p.awardStreakPoints(1000);
-  const had = [...p.streaks.earned];
-  while (p.streaks.earned.length) p.useStreak();
-  out.had = had;
-  out.sentries = p.sentries.length;
-
-  // and every single one has to survive being called
-  let ok = 0;
-  for (const st of p.SCORESTREAKS) {
-    try {
-      p.streaks.earned = [st.id];
-      p.useStreak();
-      ok++;
-    } catch { /* counted by not incrementing */ }
-  }
-  await new Promise((r) => setTimeout(r, 1500));
-  out.calledAll = ok;
-  p.toLobby();
-  return out;
-});
-step(`  ${streaks.costs.join(", ")} points; earned ${streaks.had.join(", ")}`);
-if (!streaks.earnedFirst.includes("uav")) note("five kills did not earn the UAV");
-if (!streaks.uav) note("calling the UAV did not put one up");
-if (!streaks.spent) note("calling a streak did not spend it");
-if (!streaks.sentries) note("the sentry gun was called but nothing was placed");
-if (streaks.calledAll !== streaks.costs.length)
-  note(`only ${streaks.calledAll} of ${streaks.costs.length} streaks could be called without throwing`);
-
-/*
- * You take three streaks into a match and no more. Earning all of them would
- * make the cheap ones free and the expensive ones pointless.
- */
-step("only three scorestreaks can be taken into a match")
-const picked = await page.evaluate(async () => {
-  const p = window.__probe;
-  const out = { slots: p.STREAK_SLOTS, all: p.SCORESTREAKS.length };
-
-  // take every one of them in turn; it must never hold more than three
-  let overfilled = false;
-  for (const st of p.SCORESTREAKS) {
-    p.toggleStreak(st.id);
-    if (p.chosenStreaks.length > p.STREAK_SLOTS) overfilled = true;
-  }
-  out.overfilled = overfilled;
-  out.held = [...p.chosenStreaks];
-
-  // and one you did not take must never be earned, however many points
-  p.chosenStreaks.length = 0;
-  p.chosenStreaks.push("uav");
-  p.game.mapId = "nuketown";
-  p.startDeathmatch();
-  p.awardStreakPoints(5000);
-  out.earned = [...p.streaks.earned];
-  p.toLobby();
-  return out;
-});
-step(`  ${picked.slots} of ${picked.all}, holding ${picked.held.join(", ")}`);
-if (picked.overfilled) note("more than three streaks could be taken at once");
-if (picked.earned.length !== 1 || picked.earned[0] !== "uav")
-  note(`five thousand points earned ${picked.earned.join(", ")} from a single chosen streak`);
-
-/*
- * Two things that were plainly wrong in a free-for-all: nothing explosive
- * touched a bot, and a streak came back on the next kill because dying never
- * cost you the meter.
- */
-step("explosions hurt bots, and dying costs you the streak meter")
-const dm2 = await page.evaluate(async () => {
-  const p = window.__probe;
-  p.game.mapId = "nuketown";
-  p.startDeathmatch();
-  const out = {};
-
-  const bot = p.bots.find((b) => b.alive);
-  const before = bot.hp;
-  p.explode(bot.group.position.clone(), 8, 400);
-  out.blastHurt = bot.hp < before;
-
-  // earn one, spend it, and it must not come back on the next kill
-  p.chosenStreaks.length = 0;
-  p.chosenStreaks.push("uav");
-  p.awardStreakPoints(500);
-  p.useStreak();
-  p.awardStreakPoints(500);
-  out.cameBack = p.streaks.earned.includes("uav");
-
-  // dying clears the meter entirely
-  p.player.alive = true;
-  p.endGame();
-  out.afterDeath = { points: p.streaks.points, earned: p.streaks.earned.length };
-  p.toLobby();
-  return out;
-});
-if (!dm2.blastHurt) note("an explosion did not hurt a bot standing in it");
-if (dm2.cameBack) note("a spent streak came back without dying");
-if (dm2.afterDeath.points || dm2.afterDeath.earned)
-  note(`dying left ${dm2.afterDeath.points} streak points and ${dm2.afterDeath.earned} streaks`);
-
 step("the daily reward rolls, and the jackpot is rare")
 const daily = await page.evaluate(() => {
   const p = window.__probe;
@@ -1572,22 +1278,6 @@ if (offer.kind !== "cut" && offer.now !== offer.was)
   note("a non-discount offer changed the price anyway");
 if (offer.ladder.op !== "special" || offer.ladder.special !== "legendary")
   note("the buy-one-get-one ladder does not step down a rarity");
-
-step("skin powers do not work in multiplayer")
-const noPowers = await page.evaluate(async () => {
-  const p = window.__probe;
-  p.game.mapId = "nuketown";
-  p.startDeathmatch();
-  p.activatePower();
-  const out = {
-    anyRunning: Object.keys(p.power.live ?? {}).length > 0,
-    buttonShown: !document.getElementById("power-btn").classList.contains("hidden"),
-  };
-  p.toLobby();
-  return out;
-});
-if (noPowers.anyRunning) note("a skin power ran in a free-for-all");
-if (noPowers.buttonShown) note("the power button is showing in a free-for-all");
 
 // ── the minimap ──
 step("the minimap draws zombies as dots")

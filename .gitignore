@@ -17,3 +17,8 @@ web/public/game/
 # the Next app builds its own
 web/.next/
 web/node_modules/
+
+# recovered chat exports — local reference, not part of the game
+FULL-build-log.md
+recovered-chat-2026-08-28.md
+ORIGINAL-transcript-backup.jsonl

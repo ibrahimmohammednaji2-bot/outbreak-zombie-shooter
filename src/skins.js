@@ -7,6 +7,9 @@
  */
 
 import { readSave, writeSave, restoreLast } from "./account.js";
+// shop.js imports nothing, so the dependency only ever runs this way.
+import { offerOfTheDay, namedDealIndex, bogoReward } from "./shop.js";
+import { aedToday } from "./offer.js";
 
 export const RARITIES = [
   { id: "common", label: "COMMON", colour: "#9aa0a6", cost: 50, currency: "coins", sat: 0.16, light: 0.4 },
@@ -214,8 +217,8 @@ function build() {
         secondary,
         accent,
         gear: GEAR_POOLS[r.id][i % GEAR_POOLS[r.id].length],
-        // the starter skin is deliberately plain — no power at all
-        power: ri === 0 && i === 0 ? null : makePower(index, ri, i),
+        // every skin has a power of its own, the starter's included
+        power: makePower(index, ri, i),
         glow: ri >= 4 ? hslHex(hue, r.sat, 0.12 + (ri - 4) * 0.05) : 0,
         free: ri === 0 && i === 0, // the Recruit you start with
       });
@@ -278,14 +281,119 @@ export function earnCoins(n) {
   saveWallet();
 }
 
+/*
+ * Today's offer, applied to skins.
+ *
+ * Every one of the five offers now changes something here. Two of them used to
+ * change nothing at all: priceOfSkin did not exist, so "One skin, one price"
+ * named a skin and then charged full price for it, and bogoReward was imported
+ * and never once called, so "Buy one, get one" gave out nothing. The banner
+ * announced a deal on those days and the shop behaved as though there were
+ * none, which is the offer "not working".
+ *
+ * None of this needs clicking. The offer comes from the date, so it is already
+ * in force the moment the shop is opened.
+ */
+
+/*
+ * The one skin today's "named" deal is on.
+ *
+ * Drawn only from the skins that can actually be bought with coins. Picking
+ * across every skin would land on a Special or an OP about a fifth of the
+ * time, and those are real-money rarities the build refuses to sell — so the
+ * deal would again be a banner advertising something that cannot happen.
+ */
+const dealableSkins = () => SKINS.filter((s) => rarityOf(s.rarity).currency === "coins");
+
+export const namedSkin = () => {
+  const pool = dealableSkins();
+  return pool[namedDealIndex(pool.length)] ?? SKINS[0];
+};
+
+/** How much the named deal takes off that skin. */
+const NAMED_CUT = 0.5;
+
+/** What `skin` costs today, in coins, after the offer. */
+export function priceOfSkin(skin) {
+  const r = rarityOf(skin.rarity);
+  // Money skins take a percentage day's cut too, to the fil — the server
+  // works the price out the same way (src/offer.js), so this is what is charged.
+  if (r.currency !== "coins") return aedToday(r.cost);
+
+  const offer = offerOfTheDay();
+  // never round a price up: a discount that costs more is not a discount
+  if (offer.kind === "cut") {
+    return Math.max(1, Math.floor(r.cost * (1 - offer.pct / 100)));
+  }
+  if (offer.kind === "named" && skin.id === namedSkin().id) {
+    return Math.max(1, Math.floor(r.cost * NAMED_CUT));
+  }
+  // A bogo day leaves prices alone; its deal is the second skin, below.
+  return r.cost;
+}
+
+/** True when `skin` is cheaper today than it normally is. */
+export const isDiscounted = (skin) => priceOfSkin(skin) < rarityOf(skin.rarity).cost;
+
+/*
+ * Which free skin a "buy one, get one" day throws in — drawn at random from
+ * the rung below, out of the ones you do not already own.
+ *
+ * The pick has to be remembered rather than rolled fresh on every call, and
+ * that is not a nicety. bogoGiftFor is asked three times for a single
+ * purchase: once to tell you what is coming, once by buy() to actually grant
+ * it, and once more to name it in the message afterwards. Rolling each time
+ * would promise one skin, hand over a second and congratulate you on a third.
+ *
+ * The entry is dropped once the purchase goes through, so the next buy rolls
+ * again, and it is ignored if the remembered skin is no longer in the pool —
+ * which is what happens if you go and buy that skin yourself in the meantime.
+ */
+const pendingGift = new Map();
+
+export function bogoGiftFor(skin) {
+  if (offerOfTheDay().kind !== "bogo") return null;
+  const rung = bogoReward(skin.rarity);
+  if (!rung) return null;
+
+  const pool = SKINS.filter((s) => s.rarity === rung && !wallet.owned.includes(s.id));
+  if (pool.length === 0) return null;
+
+  const remembered = pendingGift.get(skin.id);
+  const stillAvailable = pool.find((s) => s.id === remembered);
+  if (stillAvailable) return stillAvailable;
+
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  pendingGift.set(skin.id, pick.id);
+  return pick;
+}
+
+/** Forget the remembered pick, so the next purchase rolls a fresh one. */
+export const clearBogoGift = (skinId) => void pendingGift.delete(skinId);
+
 /** Returns "ok", "poor", or "real-money". */
 export function buy(skin) {
   if (owns(skin.id)) return "ok";
   const r = rarityOf(skin.rarity);
   if (r.currency === "aed") return "real-money";
-  if (wallet.coins < r.cost) return "poor";
-  wallet.coins -= r.cost;
+  const price = priceOfSkin(skin);
+  if (wallet.coins < price) return "poor";
+
+  /*
+   * Work out the gift before the purchase is recorded. bogoGiftFor skips what
+   * you already own, and the bought skin is about to join that list — a gift
+   * of the same rarity would then be filtered out by the thing we just bought.
+   * It cannot happen today (no rung equals its own rarity) but a change to the
+   * ladder should not quietly stop the gift arriving.
+   */
+  const gift = bogoGiftFor(skin);
+
+  wallet.coins -= price;
   wallet.owned.push(skin.id);
+  // the second skin arrives on its own; there is nothing to claim
+  if (gift) wallet.owned.push(gift.id);
+  // this purchase is done with its pick; a later one rolls again
+  clearBogoGift(skin.id);
   saveWallet();
   return "ok";
 }

@@ -25,7 +25,7 @@ bugs in this codebase, not general JavaScript advice._
 - **Node ≥ 20** for the server, which uses only `node:http`, `node:crypto` and
   global `fetch` — deliberately dependency-free.
 - **Layout**: `src/main.js` is ~4,800 lines and holds the engine, gameplay and
-  most UI. `skins.js`, `mp.js`, `party.js`, `account.js` are data and
+  most UI. `skins.js`, `account.js`, `input-prefs.js` are data and
   persistence modules. `server/server.js` is the account and payment server.
 
 ## Critical Implementation Rules
@@ -59,8 +59,9 @@ feature, never like a startup crash.
 - **HUD writes are throttled to ~8 Hz** (`hudAcc`). Rebuilding `innerHTML`
   every frame — which the scoreboard and bonus bar used to do — costs more than
   the 3D scene.
-- Zombies are ~30 meshes each; the concurrent cap is 16 for that reason.
-  Only the torso casts a shadow.
+- A zombie is two skinned meshes (about 15–30k triangles together,
+  depending on quality) — see `src/gfx/humanoid.js`. The concurrent cap is
+  still 16; the vertex cost of skinning is what it protects now.
 
 ### Collision
 
@@ -87,14 +88,42 @@ feature, never like a startup crash.
   buttons down. Add to that list rather than trusting one event.
 - Clicks are **banked at pointerdown** (`game.queued`), because a tap that
   starts and ends between two frames would otherwise be dropped.
+- **Tablet controls: one rule per finger**, in the `touchstart` handler under
+  "looking around by dragging". The left `STICK_ZONE` (42%) is a floating
+  stick that lands under the thumb; any other empty screen turns the camera,
+  newest finger winning; FIRE claims the camera only if no finger has it, so
+  dragging it aims while shooting; **no other button may claim the camera**
+  (JUMP used to, and the other thumb could not look until it lifted). Buttons
+  are read per touch, not from `e.target`, so two pressed at once both count.
+  `touchcancel` must release the stick and the look as well as `touchend`.
+- The layout is for two thumbs in landscape: an arc around FIRE worked out at
+  a 128 px radius (the comment above the touch CSS has the numbers), USE above
+  it lit when `nearThing` is set, rare buttons under the minimap. `body.touch`
+  moves the HUD out of the way. On a phone `#touch` is zoomed to 0.7, which
+  is why the stick code divides by the zoom. **The page's base `button` style
+  has 34 px side padding and a hover colour**: every touch button sets
+  `padding: 0` and resets `:hover`, or discs turn oval, slot names vanish and
+  a tapped button stays lit on an iPad. `test` it with real multi-touch over
+  CDP (`Input.dispatchTouchEvent`), not clicks.
 
 ### Game rules that are easy to get wrong
 
 - The knife's damage is derived at impact (`z.maxHp / game.wave`) so wave N
   always takes N hits. Do not give it a fixed damage number.
-- **Equipment is multiplayer-only** and has no defaults: if the class has not
-  chosen a lethal or tactical, the player carries none.
-- Skin powers never apply in multiplayer.
+- **There is no multiplayer, on purpose.** The owner had it removed: the
+  free-for-all, the bots, create-a-class, attachments, scorestreaks, lethal and
+  tactical grenades, parties, the multiplayer maps and the mode picker are all
+  gone, and the game opens straight on the zombies lobby. Do not add any of it
+  back. The soldier model (`buildSoldier`) stays — it is you in third person,
+  the lobby figure and the prisoner.
+- **Fire modes** live in `src/input-prefs.js` (`za:controls`), with the look
+  sensitivity. Two modes, one or the other: Normal is hold-to-fire; Auto Aim
+  raises the sights while the trigger is pulled. **Auto Shoot is a separate
+  switch that goes with either** (`inputPrefs.autoShoot`): it pulls the trigger
+  itself while `sightOnZombie()` sees a live zombie under the crosshair, in the
+  weapon's reach and not behind a wall — and with Auto Aim, those shots bring
+  the sights up too. `read()` carries older saved shapes over. Both are worked out in the frame loop beside the
+  trigger, so they apply on a tablet as well as with a mouse.
 - Points: 10 a hit, 60 a kill, 130 for a knife kill, doubled by the drop.
 
 ### Money and trust
@@ -106,6 +135,89 @@ endpoint that lets the browser assert ownership.
 
 ### Honesty in the UI
 
-Where something is not built — real-player multiplayer, real-money purchases,
-cross-device accounts — the interface says so plainly instead of simulating it.
+Where something is not built — real-money purchases, cross-device accounts —
+the interface says so plainly instead of simulating it.
 Keep that. A button that pretends is worse than a button that explains.
+
+## The graphics layer (`src/gfx/`)
+
+Everything you see is procedural — no model, texture or sound files — and
+lives in `src/gfx/`. `main.js` owns the game; these own the picture.
+
+- **`post.js` is the frame**, not EffectComposer. The scene renders once into
+  a multisampled half-float target that keeps its depth; AO, height fog, god
+  rays, depth of field and motion blur all read that one depth buffer, then
+  `GRADE` does ACES tone mapping, the per-map grade, vignette, grain and the
+  hurt effects. Draw through `renderFrame()` in `main.js`, never
+  `renderer.render` directly. Low quality skips the chain and lets three tone
+  map; it then uses `scene.fog`, and the others must not (`syncFog`).
+- **Three already defines `RRTAndODTFit`** in every shader prefix once tone
+  mapping is on, and GLSL ES 3 reserves `patch`. Both have bitten.
+- **`humanoid.js` makes every body** — zombies, the prisoner, you, the lobby figure —
+  as two skinned meshes split at the waist on one skeleton. Hitboxes are
+  invisible meshes on the bones (`rig.hitboxes`); register all of them, not
+  just head and torso. Flash, fading and the Marksman's half-invisibility are
+  uniforms (`uFlash`, `uOpacity`), not material swaps. Wounds and clothes are
+  shader work keyed off the rest-pose position, so one generated build serves
+  every zombie of it. `anim.js` poses them; arms are IK, so call it after the
+  group's transform is set for the frame.
+- **Never add a light during play.** A changed light count recompiles every
+  lit shader in the scene — a visible hitch. `fx.js` owns two pooled lights
+  for flashes and blasts; projectiles glow through bloom instead.
+- `fx.js` is every combat effect in four draw calls. `foliage.js` is grass,
+  bushes and tree crowns (trees emit a `canopy` prop that `buildMap` hands
+  over), swaying in one exported `wind`. `guns.js` is the 39 weapons and the
+  first-person arms; `viewmodels` is a Proxy that builds each on first read.
+- **Aiming down the sights must not cover the screen.** Three things keep it
+  clear, and each was a separate bug: (1) `vmRoot` is squashed by the zoom so
+  the narrower lens does not magnify the gun; (2) the rear sight sits
+  `ADS_EYE` (34 cm) out — at 20 cm the trigger hand nearly touched the lens at
+  the 76° field of view — and a gun whose trigger hand would land within
+  `ADS_HAND_ANGLE` of the crosshair (low-sighted shotguns) is held further out
+  still, `gripOf()` measuring it once per model; (3) the arms' shoulders and
+  elbow poles blend to `ADS_SHOULDERS`/`ADS_POLES` in `guns.js` as you aim, so
+  the arms rise from below instead of lying across the middle. Shots always
+  leave the camera's centre, so the gun's place is purely visual. Check it by
+  screenshotting every gun aimed in, on the real GPU (Puppeteer with
+  `--use-angle=d3d11` works here and is far faster than SwiftShader).
+- `surfaces.js` bakes the PBR sets on the GPU at start-up and maps a prop's
+  colour to a material (`teach` the palettes that mean something). A render
+  target's texture cannot be cloned for a different repeat — scale the UVs.
+  **Changing the graphics level re-bakes them at a new size**, and every
+  material holding the old textures has to be moved onto the new ones before
+  the old are freed — a freed texture draws black, and switching to Low used
+  to turn the houses and ground pitch black until a reload. `bakeSurfaces`
+  does that for its own materials and for anything in the `roots` it is given
+  (`setGraphics` passes both scenes, for the crate that borrows the planks).
+  Resizing the old targets in place crashed the tab on the Intel GPU here.
+- **`offer.js` is shared with `server/server.js`.** Keep it free of browser
+  APIs: it is the only reason the price shown is the price charged.
+- Quality presets are in `quality.js`, saved as `za:gfx` (the FPS counter's
+  on/off rides along as `gfx.fps`). For headless runs
+  set `{"level":2,"texture":128,"msaa":0}` — software WebGL takes minutes to
+  bake full-size textures. `test/smoke.mjs` pins the Low preset itself.
+- **The settings block is one function, `settingsHtml()`**, drawn in both the
+  lobby panel and the pause menu (`#pause-settings`) and handled by
+  `handleSettingsClick()` (buttons) and `handleSettingsInput()` (the
+  sensitivity slider, which is never re-drawn mid-drag). Add a setting there
+  and it appears in both.
+- **Crawlers.** A blast that does not kill can take a zombie's legs off
+  (`crawlerChance` / `makeCrawler` in `main.js`; bosses never). The shader
+  discards the legs past mid-thigh (`uLegs`), `anim.js` poses the crawl
+  (`crawler: true` in the pose state overrides every mode, dying included),
+  and a crawler is slow, cannot climb, leap or hop, and cannot be cut in half.
+  Its shin hitboxes are taken out of the shootable list.
+
+## Sound (`src/audio.js`)
+
+- Every sound is synthesised on WebAudio; there are no audio files. **There is
+  no music, on purpose** — the owner asked for sound effects only. Do not add
+  a soundtrack back.
+- The context is created on the first gesture (`unlockAudio`); anything played
+  before that is dropped. `main.js` reaches it only through the `sfx` facade.
+- Sounds with a place in the world (zombie voices and footfalls, other guns,
+  blasts, impacts) take a `Vector3` and are panned in 3D against the camera,
+  which `setListener` updates each frame. Footfalls are capped at three a
+  frame, or a crowd machine-guns them.
+- One preference, `audioPrefs.sfx`, saved as `za:audio`; it also mutes the
+  ambient night (wind, crickets, the owl).

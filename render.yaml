@@ -1,0 +1,32 @@
+# One-click hosting for the payment server on Render (render.com).
+#
+# In Render: New → Blueprint → pick this repository. It creates the server,
+# gives it a permanent disk for accounts and purchases, and asks you for the
+# two Stripe keys. A disk needs a paid instance — Render will not attach one
+# to a free one, and without a disk the server refuses to sell anything.
+
+services:
+  - type: web
+    name: zombie-attack-server
+    runtime: node
+    plan: starter
+    # nothing to install: the server uses only Node's own modules
+    buildCommand: echo "no build needed"
+    startCommand: node server/server.js
+    healthCheckPath: /api/health
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_FILE
+        value: /data/data.json
+      - key: SITE_URL
+        value: https://ibrahimmohammednaji2-bot.github.io/outbreak-zombie-shooter
+      # filled in by hand in Render, never committed
+      - key: STRIPE_SECRET
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false

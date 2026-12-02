@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>surfaces preview</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      canvas { display: block; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script type="module">
+      import * as THREE from "three";
+      import { bakeSurfaces, KINDS, materialFor, groundMaterial, groundGeometry } from "../src/gfx/surfaces.js";
+      import { createSky } from "../src/gfx/sky.js";
+      const q = new URLSearchParams(location.search);
+      const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("c"), antialias: true });
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x101820);
+      const sky = createSky();
+      scene.add(sky.dome);
+      scene.environment = sky.bakeEnvironment(renderer);
+      bakeSurfaces(renderer, +(q.get("size") ?? 128));
+      scene.add(new THREE.HemisphereLight(0x2e3d58, 0x0a0c10, +(q.get("hemi") ?? 0.32)));
+      const sun = new THREE.DirectionalLight(0xb8c8f0, +(q.get("sun") ?? 1.5));
+      sun.position.set(3, 5, 6);
+      scene.add(sun);
+      const raw = q.get("raw");
+      KINDS.forEach((k, i) => {
+        const m = raw
+          ? new THREE.MeshBasicMaterial({ map: materialFor(0xffffff, "box", { kind: k })[raw] })
+          : materialFor(+(q.get("col") ?? 0x9a9287), "box", { kind: k });
+        const box = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.8, 0.3), m);
+        box.position.set((i % 5) * 2 - 4, i < 5 ? 1.1 : -1.1, 0);
+        scene.add(box);
+      });
+      const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 300);
+      cam.position.set(0, 0, 8);
+      sky.update(0, cam);
+      renderer.render(scene, cam);
+      window.__ready = true;
+    </script>
+  </body>
+</html>
