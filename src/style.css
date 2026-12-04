@@ -879,15 +879,28 @@ button.ghost:hover {
   border-right: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+/*
+ * The details sit at the foot of the right half, under the model — but they
+ * scroll when there is more of them than fits. They used to be pinned with
+ * justify-content: flex-end, which pushes anything taller than the screen
+ * out of reach: the Custom skin's power box was tall enough to put its EQUIP
+ * button off the screen. margin-top: auto on the first card keeps them at the
+ * bottom when they fit, and lets them scroll from the top when they do not.
+ */
 #skins-detail {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   padding: 26px;
   gap: 10px;
-  pointer-events: none;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* the whole right half takes the wheel, gaps between the cards included:
+     with pointer-events off it only scrolled with the mouse over a card */
+  pointer-events: auto;
 }
+#skins-detail > :first-child { margin-top: auto; }
 
 #skins-detail > * { pointer-events: auto; }
 
@@ -929,6 +942,23 @@ button.ghost:hover {
 .det-buy:hover:not(:disabled) { background: var(--r); color: #0a0d12; }
 .det-buy.owned { border-color: var(--accent); color: var(--accent); }
 .det-buy.owned:hover { background: var(--accent); color: #06121a; }
+
+/* the Custom skin: a box to type its power into */
+.custom-box input {
+  width: 100%;
+  margin: 6px 0 8px;
+  padding: 10px 12px;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 232, 255, 0.45);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.custom-box input:focus { outline: none; border-color: #38e8ff; }
+.det-buy.small { padding: 9px; font-size: 12px; letter-spacing: 3px; }
 
 .det-note { font-size: 11px; opacity: 0.5; line-height: 1.6; }
 .det-note.warn { color: #ffb04a; opacity: 0.9; }
@@ -1040,6 +1070,41 @@ button.ghost:hover {
 #power-btn.active .pn { color: var(--accent); }
 
 #power-btn.spent { opacity: 0.35; }
+
+/* a Special OP skin's own power, above the E one and in its colour */
+#hero-btn {
+  position: absolute;
+  bottom: 116px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  letter-spacing: normal;
+  border-color: rgba(56, 232, 255, 0.45);
+  background: rgba(6, 12, 22, 0.6);
+  color: var(--ink);
+  pointer-events: auto;
+}
+#hero-btn .pk {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgba(56, 232, 255, 0.22);
+  color: #38e8ff;
+}
+#hero-btn .pn { font-size: 12px; letter-spacing: 2px; }
+#hero-btn.ready { border-color: #38e8ff; box-shadow: 0 0 14px rgba(56, 232, 255, 0.35); }
+#hero-btn.ready .pn { color: #38e8ff; }
+#hero-btn.active { border-color: #ffd23a; box-shadow: 0 0 20px rgba(255, 210, 58, 0.5); }
+#hero-btn.active .pn { color: #ffd23a; }
+#hero-btn.spent { opacity: 0.4; }
+/* with the Z readout showing, the "press F" prompt moves up out of its way */
+body.has-hero #prompt { bottom: 160px; }
+body.touch.has-hero #prompt { bottom: 166px; }
 
 /* settings panel */
 #lobby-panel {
@@ -1271,6 +1336,7 @@ button.ghost:hover {
 .tbtn.sd1 { top: 276px; border-color: rgba(255, 201, 74, 0.75); color: #ffc94a; }
 .tbtn.sd2 { top: 344px; }
 .tbtn.sd3 { top: 412px; }
+.tbtn.sd4 { top: 480px; border-color: rgba(56, 232, 255, 0.8); color: #38e8ff; }
 
 /* a shorter screen has no room for the column: it becomes a row beside the map */
 @media (max-height: 700px) {
@@ -1278,6 +1344,7 @@ button.ghost:hover {
   .tbtn.sd1 { right: 214px; }
   .tbtn.sd2 { right: 282px; }
   .tbtn.sd3 { right: 350px; }
+  .tbtn.sd4 { right: 418px; }
 }
 
 /* only while a skipped run is getting ready */
@@ -1355,6 +1422,7 @@ body.touch #hud-left { left: 92px; top: 30px; bottom: auto; }
 body.touch #hud-right,
 body.touch #loadout { display: none; }
 body.touch #power-btn { bottom: 78px; }
+body.touch #hero-btn { bottom: 122px; }
 body.touch #prompt { bottom: 136px; }
 
 /* ── shop ────────────────────────────────────────────────────── */
@@ -1827,7 +1895,9 @@ body.touch #lobby-title small { display: none; }
   #touch { zoom: 0.7; }
   body.touch #minimap { width: 104px; height: 104px; top: 10px; right: 10px; }
   body.touch #power-btn { bottom: 52px; }
+  body.touch #hero-btn { bottom: 92px; }
   body.touch #prompt { bottom: 96px; }
+  body.touch.has-hero #prompt { bottom: 128px; }
 }
 
 /* five graphics choices in the pause menu, Super Low first */

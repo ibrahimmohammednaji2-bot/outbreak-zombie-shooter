@@ -123,6 +123,11 @@
         <span class="pk">E</span>
         <span class="pn">—</span>
       </button>
+      <!-- a Special OP skin's own power: Z, or a star when it is always on -->
+      <button id="hero-btn" class="hidden">
+        <span class="pk">Z</span>
+        <span class="pn">—</span>
+      </button>
       <div id="loadout"></div>
       <div id="bonus"></div>
 
@@ -138,7 +143,7 @@
         ZOMBIE ATTACK
         <small>W A S D walk · Double-tap W to run · Shift crouch · Mouse look ·
           Hold left click to fire · Hold right click for the sights ·
-          Space jump · R reload · E power ·
+          Space jump · R reload · E power · Z skin ability ·
           1–0 weapons ·
           F box, perks, doors and wall guns · Q knife · V drop weapon · B start wave early · C view · I inspect · Esc pause</small>
       </div>
@@ -205,6 +210,8 @@
       <button class="tbtn side sd1" data-touch="power"><span>✦</span>POWER</button>
       <button class="tbtn side sd2" data-touch="view"><span>◐</span>VIEW</button>
       <button class="tbtn side sd3" data-touch="drop"><span>⤵</span>DROP</button>
+      <!-- only for a Special OP skin whose power is pressed -->
+      <button class="tbtn side sd4 hidden" id="t-hero" data-touch="hero"><span>Z</span>ABILITY</button>
 
       <!-- only while a skipped run is getting ready -->
       <button class="tbtn start hidden" id="t-start" data-touch="start"><span>▶</span>START WAVE</button>

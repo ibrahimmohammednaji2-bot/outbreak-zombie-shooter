@@ -99,6 +99,102 @@ function generatedNames() {
 }
 
 const BASE = {
+  // ── Special OP: the eleven, their powers, their specials, and the Custom skin ──
+  "SPECIAL OP": "خاص خارق",
+  "Squishy Sponge": "الإسفنجة الطرية",
+  "Starfish Pal": "صديق نجم البحر",
+  "Space Squirrel": "سنجاب الفضاء",
+  "Grumpy Squid": "الحبار العابس",
+  "Money Crab": "سلطعون المال",
+  "Tiny Genius": "العبقري الصغير",
+  "Quad Brawler": "المقاتل رباعي الأذرع",
+  "Cannonball": "كرة المدفع",
+  "Blur": "الوميض",
+  "Flame Head": "رأس اللهب",
+  "Claw Tiger": "نمر المخالب",
+  "Custom": "مخصص",
+  "Bubble Barrier": "حاجز الفقاعات",
+  "Belly Flop": "ضربة البطن",
+  "Karate Chop": "ضربة الكاراتيه",
+  "Clarinet Solo": "عزف الكلارينيت",
+  "Jackpot": "الجائزة الكبرى",
+  "Evil Plan": "الخطة الشريرة",
+  "Ground Pound": "دكّ الأرض",
+  "Armour Up": "تدريع كامل",
+  "Time Blur": "تشويش الزمن",
+  "Supernova": "المستعر الأعظم",
+  "Rampage": "الهيجان",
+  "Custom Power": "قوة مخصصة",
+  "Squishy": "طري",
+  "Ice Cream Ray": "شعاع الآيس كريم",
+  "Rocket Rescue": "الإنقاذ الصاروخي",
+  "Terrible Singing": "الغناء المزعج",
+  "Money Ray": "شعاع المال",
+  "Growth Potion": "جرعة التكبير",
+  "Four Arms": "أربع أذرع",
+  "Roll Out": "التدحرج",
+  "Super Speed": "السرعة الخارقة",
+  "Fireball": "كرة النار",
+  "Claws": "المخالب",
+  "Your Own Power": "قوتك الخاصة",
+  "Takes 50% less damage from everything.": "يتلقى ضررًا أقل بنسبة 50% من كل شيء.",
+  "Z fires an ice cream ray that hits as hard as the Arc Repeater. One ray per press — holding Z does not keep firing.":
+    "يطلق Z شعاع آيس كريم يضرب بقوة مكرّر آرك. شعاع واحد لكل ضغطة — الضغط المطوّل على Z لا يواصل الإطلاق.",
+  "When a hit would leave you on 1 health, you blast up into the sky and come crashing back down in an explosion. Once a round.":
+    "عندما توشك ضربة أن تتركك بصحة 1، تنطلق إلى السماء ثم تهبط محطّمًا الأرض بانفجار. مرة واحدة في كل جولة.",
+  "Z starts you singing and Z again stops. While you sing you cannot move, and every zombie near you takes 250 damage a second.":
+    "يبدأ Z الغناء ويوقفه Z مرة أخرى. أثناء غنائك لا تستطيع الحركة، ويتلقى كل زومبي قريب منك 250 ضررًا في الثانية.",
+  "Z fires a money ray. A zombie it hits joins your side and fights for you until the round ends. Each round you get rays for a third of its zombies.":
+    "يطلق Z شعاع مال. الزومبي الذي يصيبه ينضم إليك ويقاتل معك حتى تنتهي الجولة. في كل جولة تحصل على أشعة بعدد ثلث زومبياتها.",
+  "You are tiny, so you move slower. Z drinks a potion that makes you huge for 30 seconds: faster, twice the damage and half the damage taken. Once a round.":
+    "أنت صغير جدًا فتتحرك أبطأ. يشرب Z جرعة تجعلك عملاقًا لمدة 30 ثانية: أسرع، وضررك مضاعف، وتتلقى نصف الضرر. مرة واحدة في كل جولة.",
+  "You hold two guns and fire both at once, use two knives at once, and do 50% more damage to everything.":
+    "تحمل سلاحين وتطلق منهما معًا، وتستخدم سكينين معًا، وتُلحق ضررًا أكبر بنسبة 50% بكل شيء.",
+  "Z curls you into a ball and rolls you for 10 seconds: every zombie you touch dies, and nothing can hurt you. Once a round.":
+    "يحوّلك Z إلى كرة تتدحرج لمدة 10 ثوانٍ: يموت كل زومبي تلمسه، ولا يستطيع شيء أن يؤذيك. مرة واحدة في كل جولة.",
+  "You move three times as fast as normal.": "تتحرك أسرع من المعتاد بثلاث مرات.",
+  "Z throws a fireball that hits as hard as the Arc Repeater. When it hits, you run 50% faster for 10 seconds and the zombies it hit slow to half speed for 10.":
+    "يرمي Z كرة نار تضرب بقوة مكرّر آرك. عندما تصيب، تركض أسرع بنسبة 50% لمدة 10 ثوانٍ، ويبطؤ الزومبي الذين أصابتهم إلى نصف سرعتهم لمدة 10 ثوانٍ.",
+  "Your knife is a claw that kills any zombie in one hit, until wave 50.": "سكينك مخلب يقتل أي زومبي بضربة واحدة، حتى الموجة 50.",
+  "Type any power you like and E does it. Unlocked only by the master code.": "اكتب أي قوة تريدها وسينفّذها E. لا يُفتح إلا بالرمز الرئيسي.",
+  "CODE ONLY": "بالرمز فقط",
+  "UNLOCKED BY THE MASTER CODE": "يُفتح بالرمز الرئيسي",
+  "SECOND POWER — PRESS Z": "القوة الثانية — اضغط Z",
+  "SECOND POWER — ALWAYS ON": "القوة الثانية — تعمل دائمًا",
+  "TYPE YOUR POWER": "اكتب قوتك",
+  "MAKE IT MY POWER": "اجعلها قوتي",
+  "e.g. freeze them and heal me 100 for 20 seconds": "مثلًا: جمّدهم واشفني 100 لمدة 20 ثانية",
+  'Words it knows: heal, regen, faster, steady, infinite ammo, refill, damage, shoot faster, slow, freeze, push, explode, invisible, decoy, invincible, armour, lifesteal, thorns, double points, kill all. Add numbers: "for 20 seconds", "3x", "50%".':
+    "الكلمات التي يفهمها: شفاء، تجدد، أسرع، ثبات، ذخيرة لا نهائية، تعبئة، ضرر، إطلاق أسرع، إبطاء، تجميد، دفع، انفجار، اختفاء، طعم، درع، دروع، امتصاص، أشواك، نقاط، اقتل الكل. أضف أرقامًا: «لمدة 20 ثانية»، «3 مرات»، «50%».",
+  "Nothing yet — type below what you want E to do.": "لا شيء بعد — اكتب في الأسفل ما تريد أن يفعله E.",
+  "POWER SET — PRESS E IN A GAME": "تم ضبط القوة — اضغط E في اللعبة",
+  "TRY WORDS LIKE HEAL, FREEZE, EXPLODE, INVISIBLE, FASTER OR DAMAGE": "جرّب كلمات مثل شفاء، تجميد، انفجار، اختفاء، أسرع أو ضرر",
+  "NO MONEY RAYS LEFT THIS ROUND": "لا أشعة مال متبقية في هذه الجولة",
+  "SINGING": "يغني",
+  "SINGING — YOU CANNOT MOVE": "تغني — لا تستطيع الحركة",
+  "STOPPED SINGING": "توقف عن الغناء",
+  "POTION ALREADY USED THIS ROUND": "استُخدمت الجرعة في هذه الجولة",
+  "ROLL ALREADY USED THIS ROUND": "استُخدم التدحرج في هذه الجولة",
+  "CRASH LANDING": "هبوط مدمّر",
+  "MISSED": "أخطأت",
+  "A ZOMBIE JOINED YOU": "انضم إليك زومبي",
+  "FIRE BOOST — RUNNING 50% FASTER": "دفعة النار — تركض أسرع بنسبة 50%",
+  "YOUR ZOMBIE FRIENDS WENT HOME": "عاد أصدقاؤك الزومبي إلى بيوتهم",
+  "USED": "مستخدمة",
+  "READY": "جاهزة",
+  "WAVE 50 PASSED": "تجاوزت الموجة 50",
+  "ABILITY": "القدرة",
+  "YOUR ZOMBIE FRIEND WAS KILLED": "قُتل صديقك الزومبي",
+  "CHARACTER BODY": "جسم الشخصية",
+  "None": "لا شيء",
+  "UNLOCK AND EQUIP": "افتح وارتدِ",
+  "TURN THE MASTER CODE ON AND EQUIP": "شغّل الرمز الرئيسي وارتدِ",
+  "type the master code": "اكتب الرمز الرئيسي",
+  "Custom is unlocked only by the master code. When you are not signed in, the game forgets the code each time the page reloads, so type it again here.":
+    "لا يُفتح المخصص إلا بالرمز الرئيسي. عندما لا تكون مسجّل الدخول، تنسى اللعبة الرمز كلما أُعيد تحميل الصفحة، فاكتبه هنا مرة أخرى.",
+  "CUSTOM EQUIPPED": "تم ارتداء المخصص",
+  "CODE ON — CUSTOM EQUIPPED": "الرمز مفعّل — تم ارتداء المخصص",
+  "TYPE THE MASTER CODE IN THE BOX FIRST": "اكتب الرمز الرئيسي في المربع أولًا",
   // ── the page, the lobby and the menus ──
   "ZOMBIE ATTACK": "هجوم الزومبي",
   "Zombie Attack — free browser shooter, no download": "هجوم الزومبي — لعبة تصويب مجانية في المتصفح بلا تحميل",
@@ -113,8 +209,8 @@ const BASE = {
   "TOKENS": "رموز",
   "COINS": "عملات",
   "COINS ·": "عملات ·",
-  "W A S D walk · Double-tap W to run · Shift crouch · Mouse look · Hold left click to fire · Hold right click for the sights · Space jump · R reload · E power · 1–0 weapons · F box, perks, doors and wall guns · Q knife · V drop weapon · B start wave early · C view · I inspect · Esc pause":
-    "W A S D للمشي · اضغط W مرتين للركض · Shift للانحناء · الماوس للنظر · اضغط مطولًا بالزر الأيسر للإطلاق · اضغط مطولًا بالزر الأيمن للتصويب · المسافة للقفز · R للتلقيم · E للقوة · 1–0 للأسلحة · F للصندوق والميزات والأبواب وأسلحة الجدران · Q للسكين · V لرمي السلاح · B لبدء الموجة مبكرًا · C للمنظور · I للفحص · Esc للإيقاف المؤقت",
+  "W A S D walk · Double-tap W to run · Shift crouch · Mouse look · Hold left click to fire · Hold right click for the sights · Space jump · R reload · E power · Z skin ability · 1–0 weapons · F box, perks, doors and wall guns · Q knife · V drop weapon · B start wave early · C view · I inspect · Esc pause":
+    "W A S D للمشي · اضغط W مرتين للركض · Shift للانحناء · الماوس للنظر · اضغط مطولًا بالزر الأيسر للإطلاق · اضغط مطولًا بالزر الأيمن للتصويب · المسافة للقفز · R للتلقيم · E للقوة · Z لقدرة السكن · 1–0 للأسلحة · F للصندوق والميزات والأبواب وأسلحة الجدران · Q للسكين · V لرمي السلاح · B لبدء الموجة مبكرًا · C للمنظور · I للفحص · Esc للإيقاف المؤقت",
   "Playing on": "تلعب على",
   "laptop": "لابتوب",
   "iPad / tablet": "آيباد / جهاز لوحي",
@@ -501,6 +597,10 @@ const BASE = {
 export const AR_EXACT = { ...generatedNames(), ...BASE };
 
 export const AR_PATTERNS = [
+  // the Special OP readouts: "ICE CREAM RAY · 3 LEFT", "GROWTH POTION · 22s"
+  ["{#} MONEY RAYS LEFT", "{} أشعة مال متبقية"],
+  ["{#} LEFT", "{} متبقية"],
+  ["{#}s", "{} ث"],
   // waves and the HUD
   ["WAVE {#} CLEARED", "تم إنهاء الموجة {}"],
   ["WAVE {#}", "الموجة {}"],

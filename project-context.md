@@ -180,6 +180,61 @@ Where something is not built — real-money purchases, cross-device accounts —
 the interface says so plainly instead of simulating it.
 Keep that. A button that pretends is worse than a button that explains.
 
+### Special OP skins
+
+There are eleven of them at 100 AED, plus Custom (code only). Each has an
+E power and a second power, called its special, that is either always on or
+pressed on Z. The code lives in three places:
+
+- **`skins.js` `HEROES`:** who they are, what they cost, and their E powers.
+  - The E powers are deliberately the strongest in the game (four effects
+    each, numbers no generated skin reaches).
+  - `powerFromText` reads the Custom skin's typed power, in English or
+    Arabic. It strips Arabic vowel marks first.
+- **`main.js` "Special OP abilities":** everything the specials do.
+  - The rest of the game only asks `heroSpeed()`, `heroDamage()`,
+    `heroTaken()`, `heroHeight()` and `heroUntouchable()`. Keep it that way:
+    no skin names outside that section.
+- **`gfx/costumes.js`:** the character bodies.
+  - Pieces sit on the skeleton's bones, written in rest-pose coordinates.
+  - A character with its own head shrinks the head bone to nothing.
+    `dressGear` resets the scale, so the next skin gets its head back.
+
+Rules that are easy to break:
+
+- **The payment server's `SKIN_COUNT.specialop` must equal the number of
+  `HEROES`.** Custom has no number, so it can never be bought.
+- **Custom is unlocked from its own panel.** The button there unlocks and
+  equips it: it shows a code box if the code has not been entered, or turns
+  the code back on if it was switched off.
+  - A guest's code is forgotten on every reload, by design of the save
+    system.
+  - The button used to read a disabled "UNLOCKED BY THE MASTER CODE", which
+    players took for an EQUIP button that does not work. Do not bring that
+    back.
+- **A Money Crab friend is still a zombie in `zombies`, with `friend` set.**
+  - `stillFighting()` excludes it, so a round can end with it alive.
+  - Its hit boxes are unregistered, so bullets pass through it.
+  - Every blast, shove, nuke and the prisoner skip it. Add `z.friend` to
+    any new loop that hurts zombies.
+  - The horde turns on a friend inside `FRIEND_AGGRO` that is nearer than
+    you, and `hurtFriend` kills it without paying points.
+- **Quad Brawler has a trigger in each hand.** `game.hands` says which gun
+  fires: the left button fires the left gun, the right button the right gun.
+  The right button is therefore not the sights. On a tablet and with Auto
+  Shoot, both guns fire together on one round.
+- **Z never acts on key repeat**, and `heroZ` ignores a second press within
+  0.18 s. The ice cream ray must not fire by holding.
+- **Cannonball switches to third person for the roll** and puts the view
+  back afterwards. `warmRoll()` builds and compiles the body and the ball when
+  the run starts, because doing it on the first Z stalled for a second.
+- **Testing these headless:**
+  - A zombie that stands still for `STUCK_TIME` (6 s) is dug out somewhere
+    else.
+  - A freeze from an earlier power stops all zombie attacks.
+  - The game clock runs slower than real time. Measure against `game.time`,
+    not the wall clock.
+
 ## The graphics layer (`src/gfx/`)
 
 Everything you see is procedural — no model, texture or sound files — and

@@ -4,6 +4,12 @@
  * Seven rarities, twenty skins each. A skin repaints the operator and changes
  * what they are actually wearing — helmets, hoods, masks, plating, packs,
  * capes — and carries one power on a sixty second cooldown.
+ *
+ * And an eighth, Special OP: eleven hand-made skins (HEROES, below) that
+ * carry a power of their own on top of the E one — always on, or on Z — plus
+ * the Custom skin, whose E power is whatever you type, unlocked only by the
+ * master code. What those powers do in a fight is main.js's ("Special OP
+ * abilities"); here is only who they are and what they cost.
  */
 
 import { readSave, writeSave, restoreLast } from "./account.js";
@@ -19,6 +25,7 @@ export const RARITIES = [
   { id: "legendary", label: "LEGENDARY", colour: "#ffa63d", cost: 1000, currency: "coins", sat: 0.7, light: 0.48 },
   { id: "special", label: "SPECIAL", colour: "#ff5fd2", cost: 10, currency: "aed", sat: 0.82, light: 0.52 },
   { id: "op", label: "OP", colour: "#ff3b3b", cost: 20, currency: "aed", sat: 0.95, light: 0.55 },
+  { id: "specialop", label: "SPECIAL OP", colour: "#38e8ff", cost: 100, currency: "aed", sat: 1, light: 0.55 },
 ];
 
 export const rarityOf = (id) => RARITIES.find((r) => r.id === id) ?? RARITIES[0];
@@ -196,7 +203,7 @@ function rngFrom(seed) {
 function build() {
   const out = [];
   let index = 0;
-  RARITIES.forEach((r, ri) => {
+  RARITIES.filter((r) => r.id !== "specialop").forEach((r, ri) => {
     const rnd = rngFrom(1000 + ri * 977);
     for (let i = 0; i < 20; i++, index++) {
       const hue = (i * 360) / 20 + ri * 13;
@@ -224,7 +231,220 @@ function build() {
       });
     }
   });
+  return [...out, ...buildHeroes()];
+}
+
+/* ── Special OP ──────────────────────────────────────────────── */
+
+/*
+ * A hand-made power: a name and a list of [effect, amount, seconds], read out
+ * the same way the generated ones are.
+ */
+function fixedPower(name, list) {
+  const parts = list.map(([effect, amount, dur]) => ({ effect, amount, dur }));
+  return {
+    parts,
+    dur: Math.max(...parts.map((p) => p.dur)),
+    name,
+    desc: `${sentence(parts.map((p) => EFFECTS[p.effect].text(p.amount, p.dur)))}.`.replace(/^./, (c) => c.toUpperCase()),
+  };
+}
+
+/*
+ * The eleven. Their E powers are the strongest in the game on purpose — four
+ * effects each (Jackpot five), at numbers no generated skin reaches: blasts of
+ * 4000 to 8000, ×3 to ×6 damage, shields and freezes of up to 25 seconds. On
+ * top of that each has its special.
+ * `hero` is the key main.js reads to give each its own power;
+ * `ability` is that power's name and what it does, and `z` is whether it is
+ * pressed on Z or simply always on. Ids run specialop-0 to specialop-10,
+ * which is what the payment server checks a purchase against.
+ */
+const HEROES = [
+  {
+    hero: "sponge", costume: "sponge", look: { glove: null, sleeve: 0.28, trousers: 0.3 }, name: "Squishy Sponge", skin: 0xf2df4b, primary: 0xf4f4f4, secondary: 0x7a4a24, accent: 0xd8342c, gear: [],
+    ability: { name: "Squishy", z: false, text: "Takes 50% less damage from everything." },
+    power: fixedPower("Bubble Barrier", [["shield", 0, 25], ["blast", 5000, 0], ["regen", 50, 25], ["thorns", 1000, 25]]),
+  },
+  {
+    hero: "starfish", costume: "starfish", look: { glove: null, sleeve: 0, trousers: 0.45 }, name: "Starfish Pal", skin: 0xf59ab8, primary: 0xf59ab8, secondary: 0x8fd46b, accent: 0xff7fb0, gear: [],
+    ability: { name: "Ice Cream Ray", z: true, text: "Z fires an ice cream ray that hits as hard as the Arc Repeater. One ray per press — holding Z does not keep firing." },
+    power: fixedPower("Belly Flop", [["blast", 8000, 0], ["freeze", 0, 15], ["damage", 5, 25], ["vamp", 50, 25]]),
+  },
+  {
+    hero: "squirrel", costume: "squirrel", look: { glove: 0xf2f2f2 }, name: "Space Squirrel", skin: 0xa8743f, primary: 0xf2f2f2, secondary: 0xe6e6e6, accent: 0xc88be0, gear: [],
+    ability: { name: "Rocket Rescue", z: false, text: "When a hit would leave you on 1 health, you blast up into the sky and come crashing back down in an explosion. Once a round." },
+    power: fixedPower("Karate Chop", [["damage", 6, 25], ["sprint", 3, 25], ["frenzy", 3, 25], ["shield", 0, 10]]),
+  },
+  {
+    hero: "squid", costume: "squid", look: { glove: null, sleeve: 0.3 }, name: "Grumpy Squid", skin: 0x8fd0c0, primary: 0xb0733d, secondary: 0x8fd0c0, accent: 0x8fd0c0, gear: [],
+    ability: { name: "Terrible Singing", z: true, text: "Z starts you singing and Z again stops. While you sing you cannot move, and every zombie near you takes 250 damage a second." },
+    power: fixedPower("Clarinet Solo", [["freeze", 0, 25], ["blast", 5000, 0], ["points", 0, 40], ["armour", 0.8, 25]]),
+  },
+  {
+    hero: "crab", costume: "crab", look: { glove: null, sleeve: 0.35 }, name: "Money Crab", skin: 0xd8382e, primary: 0x6eb6e8, secondary: 0x5c3b25, accent: 0xffd23a, gear: [],
+    ability: { name: "Money Ray", z: true, text: "Z fires a money ray. A zombie it hits joins your side and fights for you until the round ends. Each round you get rays for a third of its zombies." },
+    power: fixedPower("Jackpot", [["points", 0, 60], ["refill", 0, 0], ["ammo", 0, 40], ["vamp", 150, 40], ["damage", 3, 40]]),
+  },
+  {
+    hero: "tiny", costume: "tiny", look: { glove: null }, name: "Tiny Genius", skin: 0x3aa356, primary: 0x2c8a46, secondary: 0x1c5a2c, accent: 0xe0352b, gear: [],
+    ability: { name: "Growth Potion", z: true, text: "You are tiny, so you move slower. Z drinks a potion that makes you huge for 30 seconds: faster, twice the damage and half the damage taken. Once a round." },
+    power: fixedPower("Evil Plan", [["cloak", 0, 30], ["decoy", 0, 30], ["damage", 5, 30], ["shield", 0, 10]]),
+  },
+  {
+    hero: "quad", costume: "quad", look: { glove: null, sleeve: 0 }, name: "Quad Brawler", skin: 0xc8352e, primary: 0x1d1d1d, secondary: 0x1d1d1d, accent: 0xffe14a, gear: [],
+    ability: { name: "Four Arms", z: false, text: "You hold two guns and fire both at once, use two knives at once, and do 50% more damage to everything." },
+    power: fixedPower("Ground Pound", [["blast", 8000, 0], ["armour", 0.9, 30], ["damage", 4, 30], ["frenzy", 2, 30]]),
+  },
+  {
+    hero: "cannon", costume: "cannon", look: { glove: null }, name: "Cannonball", skin: 0xf1e9d4, primary: 0xf3c74a, secondary: 0x2b2b2b, accent: 0x8fd23a, gear: [],
+    ability: { name: "Roll Out", z: true, text: "Z curls you into a ball and rolls you for 10 seconds: every zombie you touch dies, and nothing can hurt you. Once a round." },
+    power: fixedPower("Armour Up", [["shield", 0, 20], ["armour", 0.9, 30], ["thorns", 3000, 30], ["blast", 4000, 0]]),
+  },
+  {
+    hero: "blur", costume: "blur", look: { glove: 0x161616 }, name: "Blur", skin: 0x1c2c5e, primary: 0x161616, secondary: 0x161616, accent: 0x6ef06e, gear: [],
+    ability: { name: "Super Speed", z: false, text: "You move three times as fast as normal." },
+    power: fixedPower("Time Blur", [["slowfield", 0.05, 30], ["frenzy", 5, 30], ["steady", 0, 30], ["damage", 3, 30]]),
+  },
+  {
+    hero: "flame", costume: "flame", look: { glove: null, sleeve: 0 }, name: "Flame Head", skin: 0xff6b1c, primary: 0xc33a1c, secondary: 0x5c1d0c, accent: 0xffd64a, glow: 0x4a1600, gear: [],
+    ability: { name: "Fireball", z: true, text: "Z throws a fireball that hits as hard as the Arc Repeater. When it hits, you run 50% faster for 10 seconds and the zombies it hit slow to half speed for 10." },
+    power: fixedPower("Supernova", [["nuke", 400, 0], ["damage", 4, 25], ["thorns", 2000, 25], ["shield", 0, 10]]),
+  },
+  {
+    hero: "claw", costume: "claw", look: { glove: null, sleeve: 0 }, name: "Claw Tiger", skin: 0xf08c2c, primary: 0xf6f6f6, secondary: 0x2a2a2a, accent: 0x2a2a2a, gear: [],
+    ability: { name: "Claws", z: false, text: "Your knife is a claw that kills any zombie in one hit, until wave 50." },
+    power: fixedPower("Rampage", [["vamp", 150, 30], ["damage", 5, 30], ["sprint", 2.5, 30], ["armour", 0.8, 30]]),
+  },
+];
+
+function buildHeroes() {
+  const out = HEROES.map((h, i) => ({
+    id: `specialop-${i}`,
+    rarity: "specialop",
+    glow: h.glow ?? 0x103040,
+    free: false,
+    ...h,
+  }));
+  /*
+   * Custom: the only skin money cannot buy. Its E power is read out of
+   * whatever you typed, every time it is asked for, so changing the words
+   * changes the power on the next press.
+   */
+  out.push({
+    id: "specialop-custom",
+    hero: "custom",
+    rarity: "specialop",
+    codeOnly: true,
+    name: "Custom",
+    skin: 0xe8c9a6,
+    primary: 0x7a5cff,
+    secondary: 0x2b1f5c,
+    accent: 0x38e8ff,
+    glow: 0x281860,
+    gear: ["cape", "mask"],
+    free: false,
+    ability: { name: "Your Own Power", z: false, text: "Type any power you like and E does it. Unlocked only by the master code." },
+    get power() {
+      return powerFromText(wallet.custom);
+    },
+  });
   return out;
+}
+
+/* ── Custom: a power from words ──────────────────────────────── */
+
+/*
+ * What you type is read for the game's own power words, in English or in
+ * Arabic, and every effect it names is put into the power — "freeze them and
+ * heal me 100 for 20 seconds" is a freeze, a heal of a hundred and twenty
+ * seconds of each. Anything it does not recognise it leaves out; nothing it
+ * does not recognise can happen. The phrases go longest-first and each is
+ * struck out once read, so "no damage" is a shield and not also extra damage.
+ */
+const POWER_WORDS = [
+  ["nuke", /\b(nuke|kill (all|every\w*|them all)|wipe (out|them))\b|نووي|اقتل (الكل|كل|الجميع)|إبادة|ابادة/g],
+  ["shield", /\b(invincib\w*|immortal|god ?mode|shield|no damage|untouchable|cannot (be )?hurt)\b|درع|حماية|خلود|خالد|مناعة|لا يموت/g],
+  ["armour", /\b(armou?r\w*|less damage|tough\w*|tank)\b|دروع|صلابة|ضرر أقل/g],
+  ["frenzy", /\b(fire ?rate|shoot\w* faster|faster shoot\w*|rapid ?fire|machine ?gun)\b|إطلاق أسرع|اطلاق اسرع|سرعة الإطلاق/g],
+  ["ammo", /\b((infinite|unlimited|endless) ?(ammo|bullets)|no reload\w*)\b|ذخيرة لا ?نهائية|بلا تذخير/g],
+  ["refill", /\b(refill\w*|fill (my |the |all )?guns?|full ammo|reload all)\b|املأ|تعبئة/g],
+  ["points", /\b(double points|points?|score|money|cash)\b|نقاط|نقود|فلوس|مال/g],
+  ["regen", /\b(regen\w*|heal(ing)? over time|recover\w*)\b|تجدد|تجديد/g],
+  ["freeze", /\b(freez\w*|frozen|ice|stop (them|zombies))\b|تجميد|جمد|جليد|ثلج/g],
+  ["slowfield", /\b(slow\w*)\b|إبطاء|ابطاء|بطء|بطيء/g],
+  ["blast", /\b(explo\w*|blast|boom|bomb\w*|nuclear)\b|انفجار|تفجير|فجر|قنبلة|بوم/g],
+  ["shock", /\b(push\w*|knock\w*|shock\w*|shove)\b|دفع|ادفع|صدمة/g],
+  ["cloak", /\b(invisib\w*|hid(e|den|ing)|cloak|stealth)\b|اختفاء|اختفي|مخفي|خفي/g],
+  ["decoy", /\b(decoy|distract\w*|bait)\b|طعم|إلهاء|الهاء/g],
+  ["vamp", /\b(vampir\w*|life ?steal|steal (life|health)|drain\w*)\b|مصاص|امتصاص/g],
+  ["thorns", /\b(thorns?|spikes?|reflect\w*)\b|أشواك|شوك|انعكاس/g],
+  ["damage", /\b(damage|strong\w*|hard\w*|powerful|strength|one ?shot)\b|ضرر|قوة|أقوى|اقوى/g],
+  ["steady", /\b(steady|no recoil|accura\w*|aim\w*)\b|ثبات|دقة|بلا ارتداد/g],
+  ["sprint", /\b(speed\w*|fast\w*|run\w*|quick\w*|sprint\w*)\b|سرعة|أسرع|اسرع|ركض|سريع/g],
+  ["heal", /\b(heal\w*|health|hp|life|medic\w*)\b|شفاء|صحة|علاج|حياة|اشفني/g],
+];
+
+// what an effect is set to when the words name it but give no number
+const CUSTOM_DEFAULT = {
+  heal: 150, regen: 12, sprint: 2, steady: 0, ammo: 0, refill: 0, damage: 2.5, frenzy: 2, slowfield: 0.2,
+  freeze: 0, shock: 600, blast: 1200, cloak: 0, decoy: 0, shield: 0, armour: 0.75, vamp: 25, thorns: 300, points: 0, nuke: 400,
+};
+// and the most the words may ask for
+const CUSTOM_MAX = { heal: 1000, regen: 100, sprint: 4, damage: 10, frenzy: 5, shock: 5000, blast: 10000, vamp: 500, thorns: 5000 };
+const CUSTOM_MAX_PARTS = 6;
+
+/** A power from what was typed, or null when it names nothing the game can do. */
+export function powerFromText(raw) {
+  // Arabic digits read as ordinary ones
+  let text = ` ${String(raw ?? "")} `
+    .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+    // the short vowels and the shadda: "جمّدهم" has to read as "جمدهم"
+    .replace(/[\u064B-\u0652\u0670]/g, "")
+    .toLowerCase();
+  if (!text.trim()) return null;
+
+  const num = (re) => {
+    const m = re.exec(text);
+    if (!m) return null;
+    text = text.replace(m[0], " ");
+    return Number(m[1]);
+  };
+  const secs = num(/(\d+(?:\.\d+)?)\s*(?:s\b|secs?\b|seconds?\b|ثوان[يٍ]?|ثانية|ث\b)/);
+  const times = num(/(\d+(?:\.\d+)?)\s*(?:x\b|×|times\b|مرات|ضعف)/);
+  const pct = num(/(\d+(?:\.\d+)?)\s*(?:%|percent\b|بالمئة|بالمائة)/);
+  const plain = num(/(\d+(?:\.\d+)?)/);
+
+  const found = [];
+  for (const [effect, re] of POWER_WORDS) {
+    re.lastIndex = 0;
+    if (!re.test(text)) continue;
+    re.lastIndex = 0;
+    text = text.replace(re, " ");
+    if (!found.includes(effect)) found.push(effect);
+    if (found.length >= CUSTOM_MAX_PARTS) break;
+  }
+  if (!found.length) return null;
+
+  const dur = Math.min(120, Math.max(3, Math.round(secs ?? 15)));
+  const parts = found.map((effect) => {
+    let amount = CUSTOM_DEFAULT[effect];
+    if (["sprint", "damage", "frenzy"].includes(effect) && times) amount = times;
+    if (["heal", "regen", "shock", "blast", "vamp", "thorns"].includes(effect) && plain) amount = plain;
+    if (effect === "armour" && pct) amount = Math.min(0.95, pct / 100);
+    if (effect === "slowfield" && pct) amount = Math.max(0.05, 1 - pct / 100);
+    if (CUSTOM_MAX[effect]) amount = Math.min(CUSTOM_MAX[effect], amount);
+    if (FRACTIONAL.has(effect)) amount = Number(amount.toFixed(2));
+    else amount = Math.round(amount);
+    const instant = ["heal", "refill", "shock", "blast", "nuke"].includes(effect);
+    return { effect, amount, dur: instant ? 0 : dur };
+  });
+  return {
+    parts,
+    dur: Math.max(...parts.map((p) => p.dur)),
+    name: "Custom Power",
+    desc: `${sentence(parts.map((p) => EFFECTS[p.effect].text(p.amount, p.dur)))}.`.replace(/^./, (c) => c.toUpperCase()),
+  };
 }
 
 export const SKINS = build();
@@ -241,6 +461,8 @@ function normalise(raw) {
     owned: Array.isArray(r.owned) ? r.owned.filter((id) => typeof id === "string") : [],
     equipped: typeof r.equipped === "string" ? r.equipped : SKINS[0].id,
     code: { redeemed: r.code?.redeemed === true, active: r.code?.active === true },
+    // the words the Custom skin's power is read from
+    custom: typeof r.custom === "string" ? r.custom.slice(0, 200) : "",
   };
   if (!w.owned.includes(SKINS[0].id)) w.owned.push(SKINS[0].id);
   if (!SKINS.some((s) => s.id === w.equipped)) w.equipped = SKINS[0].id;
@@ -371,9 +593,10 @@ export function bogoGiftFor(skin) {
 /** Forget the remembered pick, so the next purchase rolls a fresh one. */
 export const clearBogoGift = (skinId) => void pendingGift.delete(skinId);
 
-/** Returns "ok", "poor", or "real-money". */
+/** Returns "ok", "poor", "real-money", or "code-only". */
 export function buy(skin) {
   if (owns(skin.id)) return "ok";
+  if (skin.codeOnly) return "code-only";
   const r = rarityOf(skin.rarity);
   if (r.currency === "aed") return "real-money";
   const price = priceOfSkin(skin);

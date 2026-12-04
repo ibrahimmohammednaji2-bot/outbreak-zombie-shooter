@@ -135,6 +135,8 @@ const CATALOGUE = {
   // ── skins, by rarity ──
   special: { fils: 1000, name: "Special skin", grant: { entitlement: "rarity:special" } },
   op: { fils: 2000, name: "OP skin", grant: { entitlement: "rarity:op" } },
+  // the eleven with powers of their own; the Custom one is never sold
+  specialop: { fils: 10000, name: "Special OP skin", grant: { entitlement: "rarity:specialop" } },
 
   // ── coins ──
   "coins:c1": { fils: 100, name: "10 coins", grant: { coins: 10 } },
@@ -213,13 +215,17 @@ function prerequisite(item) {
 
 /*
  * Skins are sold by rarity, so the skin rides along — and has to be one of
- * that rarity. Ids are "<rarity>-<0..19>", made in src/skins.js. Without this
- * an OP skin could be had at the Special price by sending its id.
+ * that rarity. Ids are "<rarity>-<n>", made in src/skins.js: twenty each of
+ * Special and OP, eleven Special OP. Without this an OP skin could be had at
+ * the Special price by sending its id. The Special OP "custom" skin has no
+ * number, so it can never be bought — the master code is the only way to it.
  */
-const SKIN_ID = /^(special|op)-([0-9]{1,2})$/;
+const SKIN_COUNT = { special: 20, op: 20, specialop: 11 };
+const isSkinItem = (item) => Object.hasOwn(SKIN_COUNT, String(item));
+const SKIN_ID = /^(special|op|specialop)-([0-9]{1,2})$/;
 function validSkinFor(item, skinId) {
   const m = SKIN_ID.exec(String(skinId ?? ""));
-  return !!m && m[1] === item && Number(m[2]) < 20;
+  return !!m && m[1] === item && Number(m[2]) < SKIN_COUNT[item];
 }
 
 /** What this item costs today, in fils, after the offer of the day. */
@@ -258,7 +264,7 @@ function grantOrder(orderId, id, item, skinId) {
   const user = db.users[id];
   const entry = CATALOGUE[item];
   if (!user || !entry || db.orders[orderId]) return false;
-  const isSkin = item === "special" || item === "op";
+  const isSkin = isSkinItem(item);
   // a skin is sold by rarity, so the one granted must be of that rarity
   if (isSkin && !validSkinFor(item, skinId)) {
     console.warn(`order ${orderId}: skin ${skinId} does not match ${item}`);
@@ -408,18 +414,18 @@ async function handle(req, res, url) {
     const { item, skinId } = JSON.parse(await readBody(req));
     const entry = CATALOGUE[item];
     if (!entry) return send(res, 400, { error: "That is not for sale." });
-    if ((item === "special" || item === "op") && !validSkinFor(item, skinId)) {
+    if (isSkinItem(item) && !validSkinFor(item, skinId)) {
       return send(res, 400, { error: "That skin is not sold at that price." });
     }
     const needs = prerequisite(item);
     if (needs && !auth.user.entitlements.includes(needs)) {
       return send(res, 400, { error: "Buy the tier below this one first." });
     }
-    if (entry.grant.entitlement && auth.user.entitlements.includes(entry.grant.entitlement) && !(item === "special" || item === "op")) {
+    if (entry.grant.entitlement && auth.user.entitlements.includes(entry.grant.entitlement) && !isSkinItem(item)) {
       return send(res, 400, { error: "You already own that." });
     }
 
-    const isSkin = item === "special" || item === "op";
+    const isSkin = isSkinItem(item);
 
     /*
      * Paddle: the server opens the transaction itself, with the price from the
@@ -473,7 +479,7 @@ async function handle(req, res, url) {
       "metadata[user]": auth.name,
       "metadata[item]": item,
       // a skin is bought by rarity, so which one has to ride along
-      "metadata[skinId]": item === "special" || item === "op" ? String(skinId) : "",
+      "metadata[skinId]": isSkinItem(item) ? String(skinId) : "",
     });
 
     const r = await fetch("https://api.stripe.com/v1/checkout/sessions", {

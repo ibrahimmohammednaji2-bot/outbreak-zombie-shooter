@@ -462,6 +462,50 @@ export function playExplosion(pos) {
   for (let i = 0; i < 6; i++) hiss(dest, t + rnd(0.08, 0.6), 0.04, "highpass", 4000, 1, 0.08, 0.001);
 }
 
+/*
+ * The Special OP skins' own powers. Built from the same two parts as the
+ * rest — a sweep and a burst of filtered noise — so they sit in the mix with
+ * the guns rather than on top of them. `note` takes a frequency: Grumpy
+ * Squid's singing picks one at a time, a little out of tune on purpose.
+ */
+export function playHero(kind, arg = 0) {
+  if (!live()) return;
+  const t = A.ctx.currentTime;
+  const d = outlet(null, 0.2);
+  if (kind === "icecream") {
+    // a sweet, wobbly zap
+    sweep(d, t, 0.22, "sine", 1400, 520, 0.22);
+    sweep(d, t + 0.03, 0.2, "triangle", 2100, 900, 0.12);
+    hiss(d, t, 0.15, "bandpass", 5000, 2, 0.15, 0.001, 2500);
+  } else if (kind === "money") {
+    // a till: the zap, then the bell
+    sweep(d, t, 0.12, "square", 900, 300, 0.08);
+    sweep(d, t + 0.08, 0.35, "sine", 1568, 1568, 0.18);
+    sweep(d, t + 0.12, 0.4, "sine", 2093, 2093, 0.14);
+    hiss(d, t + 0.06, 0.08, "highpass", 6000, 1, 0.12);
+  } else if (kind === "note") {
+    // a clarinet that has seen better days: reedy, a touch sour
+    sweep(d, t, 0.34, "square", arg, arg * 0.985, 0.06, 0.03);
+    sweep(d, t, 0.34, "triangle", arg * 1.006, arg * 0.99, 0.08, 0.03);
+  } else if (kind === "gulp") {
+    sweep(d, t, 0.12, "sine", 300, 120, 0.3);
+    sweep(d, t + 0.16, 0.12, "sine", 280, 110, 0.3);
+    sweep(d, t + 0.4, 0.9, "sawtooth", 80, 400, 0.12, 0.05);
+  } else if (kind === "roll") {
+    hiss(d, t, 0.32, "lowpass", 260, 0.8, 0.35, 0.01, 120);
+    sweep(d, t, 0.3, "sine", 55, 45, 0.3);
+  } else if (kind === "fireball") {
+    hiss(d, t, 0.45, "bandpass", 700, 0.9, 0.5, 0.01, 2400);
+    sweep(d, t, 0.3, "sawtooth", 160, 60, 0.12);
+  } else if (kind === "rocket") {
+    hiss(d, t, 0.9, "bandpass", 500, 0.8, 0.6, 0.02, 3000);
+    sweep(d, t, 0.8, "sawtooth", 90, 900, 0.1, 0.05);
+  } else if (kind === "friend") {
+    sweep(d, t, 0.15, "sine", 523, 523, 0.16);
+    sweep(d, t + 0.12, 0.25, "sine", 784, 784, 0.16);
+  }
+}
+
 /** A smaller crack of energy, for an Arc round bursting. */
 export function playArcBurst(pos) {
   if (!live()) return;

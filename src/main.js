@@ -34,6 +34,7 @@ import {
   playFlesh,
   playExplosion,
   playArcBurst,
+  playHero,
   playDig,
   playHurt,
   playUi,
@@ -59,6 +60,7 @@ import {
   RARITIES,
   rarityOf,
   skinById,
+  powerFromText,
   wallet,
   owns,
   buy,
@@ -1269,6 +1271,7 @@ const sfx = {
   explosion: (where) => playExplosion(atPos(where)),
   arcBurst: (where) => playArcBurst(atPos(where)),
   dig: (where) => playDig(atPos(where)),
+  hero: (kind, arg) => playHero(kind, arg),
 };
 
 // ── renderer / scene ─────────────────────────────────────────────
@@ -4306,12 +4309,13 @@ const MAX_CORPSES = 10; // bodies left lying about before the oldest fade
  * Reviver, which is only down until someone finishes it, so it must keep its
  * place in the wave and in the count of what is left.
  */
-const stillFighting = (z) => z.dying <= 0 || (z.kind === "reviver" && !z.finished);
+// a Money Crab friend is not fighting you, so it never holds a wave open
+const stillFighting = (z) => !z.friend && (z.dying <= 0 || (z.kind === "reviver" && !z.finished));
 const liveCount = () => zombies.reduce((n, z) => n + (stillFighting(z) ? 1 : 0), 0);
 
 /** Once the bodies pile up, send the oldest on their way early. */
 function trimCorpses() {
-  let corpses = zombies.filter((z) => !stillFighting(z) && z.dying < CORPSE_TIME);
+  let corpses = zombies.filter((z) => !z.friend && !stillFighting(z) && z.dying < CORPSE_TIME);
   while (corpses.length > MAX_CORPSES) {
     let oldest = corpses[0];
     for (const z of corpses) if (z.dying > oldest.dying) oldest = z;
@@ -5114,7 +5118,7 @@ function updatePrisoner(dt) {
   prisoner.swingCd -= dt;
   if (prisoner.swingCd <= 0) {
     for (const z of [...zombies]) {
-      if (z.dying > 0) continue;
+      if (z.dying > 0 || z.friend) continue;
       if (z.group.position.distanceTo(g.position) > 4.5) continue;
       prisoner.swingCd = 0.8;
       spatter(z.group.position, new THREE.Vector3(0, 1, 0), 12);
@@ -5923,6 +5927,7 @@ function syncViewmodels() {
   for (const vm of Object.values(viewmodels)) {
     vm.visible = vm === knifeVm ? showKnife : vm === heldVm && showHeld;
   }
+  syncHeroHands(heldVm, knifeVm);
 }
 
 function renderLoadout() {
@@ -6296,9 +6301,31 @@ function windBlast(w) {
 /* How high the Wind Cannon will hold you above whatever is under you. */
 const WIND_LIFT_CEILING = 12;
 
+/*
+ * One pull of the trigger. Quad Brawler holds a gun in each hand: the left
+ * button fires the left one and the right button the right, a round each.
+ * Both at once — both buttons, a tablet's one trigger, Auto Shoot — is one
+ * round out of the magazine and two shots out of the guns.
+ */
 function shootOnce(w) {
+  if (!isHero("quad")) return shootOne(w, false);
+  const hands = game.hands ?? "both";
+  if (hands === "right") shootOne(w, false);
+  else if (hands === "left") shootOne(w, true);
+  else {
+    shootOne(w, false);
+    shootOne(w, true, true);
+  }
+}
+
+const _leftHand = new THREE.Vector3();
+/** Where the left-hand gun is, from the eye: half a metre to your left. */
+const leftHand = () => _leftHand.set(-0.45, 0, 0).applyQuaternion(camera.quaternion);
+
+/** One shot: from the left-hand gun when `second`, and out of the magazine unless `free`. */
+function shootOne(w, second, free = false) {
   // the Sprayer's magazine never moves, the same way the ammo power works
-  if (!powerActive("ammo") && !w.infinite) curSlot().mag--;
+  if (!free && !powerActive("ammo") && !w.infinite) curSlot().mag--;
   if (curSlot().mag < 0) {
     curSlot().mag = 0;
     return;
@@ -6315,8 +6342,8 @@ function shootOnce(w) {
 
   if (w.projectile) {
     camera.getWorldDirection(camDir);
-    launchProjectile(w);
-    muzzleFlash(w);
+    launchProjectile(w, second);
+    if (!second) muzzleFlash(w);
     syncHud();
     return;
   }
@@ -6326,7 +6353,8 @@ function shootOnce(w) {
 
   camera.getWorldDirection(camDir);
   muzzlePoint.copy(camera.position).addScaledVector(camDir, 0.6);
-  muzzleFlash(w);
+  if (second) muzzlePoint.add(leftHand());
+  else muzzleFlash(w);
 
   const spreadNow = powerActive("steady")
     ? 0
@@ -6547,7 +6575,7 @@ const projectiles = [];
 // a bolt or a rocket body: a capsule lying along its flight
 const PROJECTILE_GEO = new THREE.CapsuleGeometry(0.1, 0.4, 3, 8).rotateX(Math.PI / 2);
 
-function launchProjectile(w) {
+function launchProjectile(w, leftGun = false) {
   const p = w.projectile;
   /*
    * An energy bolt is a glowing capsule, brighter than white so the bloom
@@ -6568,6 +6596,7 @@ function launchProjectile(w) {
     mesh.add(flame);
   }
   mesh.position.copy(camera.position).addScaledVector(camDir, 0.8);
+  if (leftGun) mesh.position.add(leftHand());
   scene.add(mesh);
 
   projectiles.push({
@@ -6609,12 +6638,16 @@ function explode(pos, radius, dmg, oneShotUntil = 0, colour = null, opts = {}) {
   if (opts.quiet) sfx.arcBurst(pos);
   else sfx.explosion(pos);
 
+  // what it caught, handed back: the Flame Head's fireball slows all of them
+  const caught = [];
   for (const z of zombies) {
+    if (z.friend) continue; // your own side
     // a downed Reviver is still there to be finished, by a blast as by a bullet
     if (z.dying > 0 && !(z.kind === "reviver" && !z.finished)) continue;
     const d = z.group.position.distanceTo(pos);
     if (d > radius) continue;
     addPoints(PTS_HIT);
+    caught.push(z);
     // some weapons simply erase anything until a given wave, blast included
     const lethal = oneShotUntil > 0 && game.wave < oneShotUntil;
     const hit = lethal ? z.maxHp : dmg * (1 - d / radius);
@@ -6633,6 +6666,7 @@ function explode(pos, radius, dmg, oneShotUntil = 0, colour = null, opts = {}) {
    * whole pressure is a crowd closing to arm's length — the moment an
    * explosive is worth firing is the moment it is pointed at your own feet.
    */
+  return caught;
 }
 
 function updateProjectiles(dt) {
@@ -6652,13 +6686,14 @@ function updateProjectiles(dt) {
 
     const done = hits.length || p.life <= 0 || p.mesh.position.y < -1;
     if (done) {
-      explode(
+      const caught = explode(
         hits.length ? hits[0].point : p.mesh.position,
         p.radius,
         p.damage,
         p.oneShotUntil ?? 0,
         p.colour ?? null,
       );
+      if (p.fireball) fireballLanded(caught);
       scene.remove(p.mesh);
       p.mesh.material.dispose();
       projectiles.splice(i, 1);
@@ -6894,7 +6929,7 @@ function swing(w) {
       setTimeout(() => ui.crosshair.classList.remove("hit"), 110);
       addPoints(PTS_HIT);
       z.knifed = true; // remember what finished it, for the bonus
-      damageZombie(z, z.maxHp / game.wave, false, camDir, hits[0].point);
+      damageZombie(z, knifeDamage(z), false, camDir, hits[0].point);
       z.knifed = false;
       const wound = hits[0].point.clone();
       if (game.stabKind === "stab") {
@@ -6951,7 +6986,9 @@ function damageZombie(z, amount, head, dir, point) {
     return;
   }
   if (z.dying > 0) return; // a body cannot be killed twice
-  z.hp -= bonusActive("instakill") ? z.maxHp : amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1);
+  z.hp -= bonusActive("instakill")
+    ? z.maxHp
+    : amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage();
   z.flash = 1;
   z.flinchSide = Math.random() < 0.5 ? 1 : -1;
   spatter(point, dir, head ? 14 : 7);
@@ -7104,6 +7141,8 @@ function drawMinimap() {
 
   // the zombies, which is what it is for. A boss gets a bigger dot.
   for (const z of zombies) {
+    // a Money Crab friend is gold here as it is in the street
+    if (z.friend) dot(z.group.position.x, z.group.position.z, "#ffd23a", 3);
     if (!stillFighting(z)) continue;
     const boss = ZOMBIE_TYPES[z.kind]?.boss;
     dot(z.group.position.x, z.group.position.z, boss ? "#ff9d3b" : "#ff4a4a", boss ? 4 : 2.6);
@@ -7158,7 +7197,7 @@ function applyPowerPart(part) {
     const range = effect === "blast" ? 20 : 14;
     const shove = effect === "blast" ? 9 : 5;
     for (const z of [...zombies]) {
-      if (z.dying > 0) continue;
+      if (z.dying > 0 || z.friend) continue;
       const dx = z.group.position.x - player.pos.x;
       const dz = z.group.position.z - player.pos.z;
       const d = Math.max(0.4, Math.hypot(dx, dz));
@@ -7184,6 +7223,7 @@ function nukeTheMap() {
   let killed = 0;
   const before = game.points;
   for (const z of [...zombies]) {
+    if (z.friend) continue;
     if (z.dying > 0 && !(z.kind === "reviver" && !z.finished)) continue;
     if (z.kind === "reviver") z.finished = true;
     killZombie(z);
@@ -7196,6 +7236,662 @@ function nukeTheMap() {
   banner("NUKE", 1800);
   toast(`${killed} DOWN · +${NUKE_POINTS} POINTS`);
   syncHud();
+}
+
+/* ── Special OP abilities ────────────────────────────────────── */
+
+/*
+ * The eleven Special OP skins each carry a second power beside the E one:
+ * always on, or pressed on Z. skins.js says who they are; everything they do
+ * in a fight is here. The rest of the game only asks the few questions below
+ * — how fast you move, how hard you hit, how much of a hit gets through, how
+ * tall you stand — and never needs to know any skin by name.
+ */
+const heroKey = () => skinById(wallet.equipped).hero ?? null;
+const isHero = (k) => heroKey() === k;
+const heroAbility = () => skinById(wallet.equipped).ability ?? null;
+
+const SING_RANGE = 7; // Grumpy Squid: how far the song carries
+const SING_DPS = 250;
+// a clarinet's worth of notes, picked at random: it is not meant to be a tune
+const SING_NOTES = [262, 294, 311, 349, 392, 415, 466, 523];
+const ROLL_REACH = 2.2; // Cannonball: how close counts as rolled into
+
+const hero = {
+  rays: 0, // Money Crab: money rays left this round
+  raysMax: 0,
+  potionUsed: false, // Tiny Genius
+  giantUntil: 0,
+  rollUsed: false, // Cannonball
+  rollUntil: 0,
+  rollSound: 0,
+  saveUsed: false, // Space Squirrel
+  flying: false,
+  flyStart: 0,
+  singing: false, // Grumpy Squid
+  noteAt: 0,
+  hasteUntil: 0, // Flame Head, after a fireball lands
+  zAt: -1, // the last Z, so a ray cannot be held down
+  rollView: null, // the view to go back to when the roll ends
+};
+
+const giantActive = () => isHero("tiny") && game.time < hero.giantUntil;
+const rollingActive = () => isHero("cannon") && game.time < hero.rollUntil;
+
+/** How much faster or slower than normal you move. Singing, not at all. */
+function heroSpeed() {
+  const k = heroKey();
+  if (hero.singing && k === "squid") return 0;
+  let m = 1;
+  if (k === "blur") m *= 3;
+  if (k === "tiny") m *= giantActive() ? 1.5 : 0.7;
+  if (rollingActive()) m *= 2.2;
+  if (game.time < hero.hasteUntil) m *= 1.5;
+  return m;
+}
+
+/** How much harder every hit you land is: Quad Brawler always, a giant Tiny Genius for 30s. */
+const heroDamage = () => (isHero("quad") ? 1.5 : 1) * (giantActive() ? 2 : 1);
+
+/** How much of a hit gets through. */
+const heroTaken = () => (isHero("sponge") ? 0.5 : 1) * (giantActive() ? 0.5 : 1);
+
+/** Nothing gets through at all: rolling, or up in the air on a Rocket Rescue. */
+const heroUntouchable = () => rollingActive() || hero.flying;
+
+/** How tall you stand, against normal: Tiny Genius is half height, and huge on the potion. */
+const heroHeight = () => (isHero("tiny") ? (giantActive() ? 1.7 : 0.5) : 1);
+
+/** The knife: Claw Tiger's claw takes anything in one until wave 50; Quad Brawler cuts with two. */
+function knifeDamage(z) {
+  if (isHero("claw") && game.wave < 50) return z.maxHp * 10;
+  return (z.maxHp / game.wave) * (isHero("quad") ? 2 : 1);
+}
+
+function resetHero() {
+  if (hero.rollView != null) view.mode = hero.rollView;
+  hero.rollView = null;
+  if (rollBall) rollBall.visible = false;
+  Object.assign(hero, {
+    rays: 0, raysMax: 0, potionUsed: false, giantUntil: 0, rollUsed: false, rollUntil: 0,
+    saveUsed: false, flying: false, singing: false, hasteUntil: 0, zAt: -1,
+  });
+  dismissFriends(true);
+  for (const n of notes.splice(0)) {
+    scene.remove(n.s);
+    n.s.material.dispose();
+  }
+}
+
+/** A new round: the once-a-round powers come back, and the Money Crab is paid its rays. */
+function heroNewRound(count) {
+  hero.raysMax = Math.max(1, Math.ceil(count * 0.33));
+  hero.rays = hero.raysMax;
+  hero.potionUsed = false;
+  hero.rollUsed = false;
+  hero.saveUsed = false;
+}
+
+function refuse(msg) {
+  toast(msg);
+  sfx.dryFire();
+}
+
+/** Z. Only the skins whose power is pressed answer it; the always-on ones ignore it. */
+function heroZ() {
+  if (!game.running || game.over || !player.alive) return;
+  const ab = heroAbility();
+  if (!ab?.z) return;
+  // one press, one shot: the key's own repeat never gets this far, and a
+  // finger drumming on the touch button cannot outrun this either
+  if (game.time - hero.zAt < 0.18) return;
+  hero.zAt = game.time;
+
+  const k = heroKey();
+  if (k === "starfish") heroRay("icecream");
+  else if (k === "crab") {
+    if (hero.rays <= 0) return refuse("NO MONEY RAYS LEFT THIS ROUND");
+    hero.rays--;
+    heroRay("money");
+  } else if (k === "flame") throwFireball();
+  else if (k === "squid") {
+    hero.singing = !hero.singing;
+    // he plants his feet to sing: no walking, no jumping, until Z again
+    toast(hero.singing ? "SINGING — YOU CANNOT MOVE" : "STOPPED SINGING");
+  } else if (k === "tiny") {
+    if (hero.potionUsed) return refuse("POTION ALREADY USED THIS ROUND");
+    hero.potionUsed = true;
+    hero.giantUntil = game.time + 30;
+    sfx.hero("gulp");
+    banner("GROWTH POTION", 1600);
+    fx.explosion(new THREE.Vector3(player.pos.x, player.pos.y + 0.6, player.pos.z), 2.2, 0x6dff7a);
+  } else if (k === "cannon") {
+    if (hero.rollUsed) return refuse("ROLL ALREADY USED THIS ROUND");
+    hero.rollUsed = true;
+    hero.rollUntil = game.time + 10;
+    // out of your own eyes for the roll, so you can see the ball you have become
+    hero.rollView = view.mode;
+    view.mode = 1;
+    banner("ROLL OUT", 1400);
+  }
+  updateHeroHud();
+}
+
+/* ── rays: ice cream and money ── */
+
+const beams = [];
+// a tube one unit long down the z axis, so lookAt aims it and scale.z is its length
+const BEAM_GEO = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true).rotateX(Math.PI / 2);
+
+/** A beam of light from `from` to `to` that fades over a third of a second. */
+function beam(from, to, colour, width) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(colour).multiplyScalar(3),
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+  const m = new THREE.Mesh(BEAM_GEO, mat);
+  m.position.copy(from).lerp(to, 0.5);
+  m.scale.set(width, width, Math.max(0.1, from.distanceTo(to)));
+  m.lookAt(to);
+  m.raycast = () => {};
+  scene.add(m);
+  beams.push({ m, life: 0.35, max: 0.35, width });
+}
+
+function updateBeams(dt) {
+  for (let i = beams.length - 1; i >= 0; i--) {
+    const b = beams[i];
+    b.life -= dt;
+    const k = Math.max(0, b.life / b.max);
+    b.m.material.opacity = 0.9 * k;
+    b.m.scale.x = b.m.scale.y = b.width * (0.35 + 0.65 * k);
+    if (b.life <= 0) {
+      scene.remove(b.m);
+      b.m.material.dispose();
+      beams.splice(i, 1);
+    }
+  }
+}
+
+/*
+ * Straight down the crosshair to the first zombie or wall. The ice cream ray
+ * goes off there exactly the way an Arc Repeater bolt does — its damage, its
+ * blast and its kill-anything-until-wave-15 — so "as hard as the Arc
+ * Repeater" is read off that gun rather than copied, and stays true if the
+ * gun is ever retuned. The money ray turns whatever it hits.
+ */
+function heroRay(kind) {
+  camera.getWorldDirection(camDir);
+  raycaster.set(camera.position, camDir);
+  const zHit = raycaster.intersectObjects(hitboxes, false)[0];
+  const wHit = raycaster.intersectObjects(blockers, false)[0];
+  const zd = zHit?.distance ?? Infinity;
+  const wd = wHit?.distance ?? Infinity;
+  const end = zd < wd ? zHit.point.clone() : wHit ? wHit.point.clone() : camera.position.clone().addScaledVector(camDir, 90);
+  const from = camera.position.clone().addScaledVector(camDir, 0.7);
+  from.y -= 0.16;
+  const z = zd < wd ? zHit.object.userData.zombie : null;
+
+  if (kind === "icecream") {
+    beam(from, end, 0xffb7d5, 0.16);
+    sfx.hero("icecream");
+    const ar = weaponById("raygun2");
+    explode(end, ar.projectile.radius, ar.projectile.damage, ar.oneShotUntil, 0xffd2e8, { quiet: true });
+  } else {
+    beam(from, end, 0xffd23a, 0.12);
+    sfx.hero("money");
+    if (z && !(z.dying > 0) && !z.friend) makeFriend(z);
+    else toast(`MISSED · ${hero.rays} MONEY RAYS LEFT`);
+  }
+}
+
+/* ── friends: what the money ray makes ── */
+
+/*
+ * A friend stays a zombie — same body, same list — with `friend` set. That
+ * one flag takes it out of everything that treats zombies as the enemy:
+ * stillFighting() says it is not, so the wave can end without killing it; its
+ * hit boxes are gone, so your bullets pass through; and every blast, shove
+ * and nuke skips it. It glows gold, hunts the nearest enemy and hits it for a
+ * third of its health a blow, and goes home when the round ends.
+ */
+function makeFriend(z) {
+  z.friend = true;
+  z.hp = z.maxHp;
+  z.para = 0;
+  z.stun = 0;
+  z.climbing = false;
+  z.leapT = 0;
+  z.attackCd = 0.3;
+  unregisterZombie(z);
+  sfx.hero("friend");
+  fx.explosion(new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1.1, z.group.position.z), 1.6, 0xffd23a);
+  toast(`A ZOMBIE JOINED YOU · ${hero.rays} MONEY RAYS LEFT`);
+  syncHud();
+}
+
+function updateFriend(z, dt) {
+  const g = z.group;
+  let foe = null;
+  let best = 70 * 70;
+  for (const o of zombies) {
+    if (o === z || o.friend || o.dying > 0 || o.rising > 0) continue;
+    const dx = o.group.position.x - g.position.x;
+    const dz = o.group.position.z - g.position.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < best) {
+      best = d2;
+      foe = o;
+    }
+  }
+  // nothing to fight: it stays at your side
+  const tx = foe ? foe.group.position.x : player.pos.x;
+  const tz = foe ? foe.group.position.z : player.pos.z;
+  const dx = tx - g.position.x;
+  const dz = tz - g.position.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const reach = foe ? 1.4 : 3;
+  const speed = Math.max(z.speed, 3.4);
+  let moving = false;
+  if (d > reach) {
+    g.position.x += (dx / d) * speed * dt;
+    g.position.z += (dz / d) * speed * dt;
+    moving = true;
+  } else if (foe) {
+    z.attackCd -= dt;
+    if (z.attackCd <= 0) {
+      z.attackCd = 0.75;
+      z.attackT = 0;
+      const at = new THREE.Vector3(foe.group.position.x, (foe.y ?? 0) + 1.2, foe.group.position.z);
+      damageZombie(foe, Math.max(60, foe.maxHp * 0.34), false, new THREE.Vector3(dx / d, 0.3, dz / d), at);
+    }
+  }
+  pushOut(g.position, z.radius, z.y);
+  g.position.x = THREE.MathUtils.clamp(g.position.x, -HALF + 1, HALF - 1);
+  g.position.z = THREE.MathUtils.clamp(g.position.z, -HALF + 1, HALF - 1);
+
+  z.vy -= GRAVITY * dt;
+  z.y += z.vy * dt;
+  const floor = groundHeightAt(g.position, z.radius, z.y);
+  if (z.y <= floor) {
+    z.y = floor;
+    z.vy = 0;
+    z.grounded = true;
+  } else z.grounded = false;
+  g.position.y = z.y;
+  g.rotation.y = Math.atan2(dx, dz);
+
+  z.phase += dt * speed * 1.9;
+  if (z.attackT >= 0) z.attackT += dt;
+  const swingAt = z.attackT >= 0 && z.attackT < 0.65 ? z.attackT / 0.65 : -1;
+  if (swingAt < 0) z.attackT = -1;
+  poseZombie(
+    z.rig,
+    { mode: !z.grounded ? "air" : moving ? (z.crawler ? "walk" : "run") : "stand", phase: z.phase, kind: z.kind, crawler: z.crawler, attack: swingAt, flinch: 0 },
+    z.persona,
+    game.time,
+  );
+  // gold, so yours read apart from theirs at a glance
+  z.rig.uniforms.uShock.value.setRGB(1, 0.72, 0.12).multiplyScalar(0.55 + 0.25 * Math.sin(game.time * 4 + z.phase));
+  if (z.flash > 0) {
+    z.flash = Math.max(0, z.flash - dt * 5);
+    z.rig.uniforms.uFlash.value = z.flash;
+  }
+  if (z.rig.blob) z.rig.blob.visible = z.grounded;
+}
+
+/** How near a friend has to be, and nearer than you, for the horde to turn on it. */
+const FRIEND_AGGRO = 14;
+
+/** A friend clawed by the horde. It dies like any zombie, and is not yours to score. */
+function hurtFriend(f, amount) {
+  if (f.dying > 0) return;
+  f.hp -= amount;
+  f.flash = 1;
+  spatter(f.group.position, new THREE.Vector3(0, 1, 0), 6);
+  if (f.hp <= 0) {
+    f.dying = 0.001;
+    f.attackT = -1;
+    toast("YOUR ZOMBIE FRIEND WAS KILLED");
+  }
+}
+
+/** Send every friend home. Returns how many there were. */
+function dismissFriends(silent = false) {
+  let n = 0;
+  for (let i = zombies.length - 1; i >= 0; i--) {
+    const z = zombies[i];
+    if (!z.friend) continue;
+    n++;
+    if (!silent) fx.explosion(new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1, z.group.position.z), 1.4, 0xffd23a);
+    removeZombie(z, i);
+  }
+  return n;
+}
+
+/* ── the fireball ── */
+
+const FIREBALL_GEO = new THREE.SphereGeometry(0.3, 14, 10);
+
+/*
+ * Thrown like an Arc Repeater bolt and bursting like one — the same damage,
+ * blast and wave-15 rule, read off the gun — in fire. Where it lands is
+ * finished in updateProjectiles, which hands back what it hit.
+ */
+function throwFireball() {
+  camera.getWorldDirection(camDir);
+  const ar = weaponById("raygun2");
+  const mesh = new THREE.Mesh(FIREBALL_GEO, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff7a1a).multiplyScalar(4) }));
+  mesh.position.copy(camera.position).addScaledVector(camDir, 0.9);
+  mesh.position.y -= 0.12;
+  scene.add(mesh);
+  projectiles.push({
+    mesh,
+    vel: camDir.clone().multiplyScalar(40),
+    gravity: 0,
+    radius: ar.projectile.radius,
+    damage: ar.projectile.damage,
+    oneShotUntil: ar.oneShotUntil,
+    colour: 0xff7a1a,
+    life: 4,
+    fireball: true,
+  });
+  sfx.hero("fireball");
+}
+
+/** The fireball found something: you speed up, everything it caught slows down. */
+function fireballLanded(hit) {
+  if (!hit.length) return;
+  hero.hasteUntil = game.time + 10;
+  for (const z of hit) z.slowUntil = game.time + 10;
+  toast("FIRE BOOST — RUNNING 50% FASTER");
+}
+
+/* ── Grumpy Squid's song ── */
+
+const notes = [];
+let noteMat = null;
+let singRing = null;
+
+function noteMaterial() {
+  if (noteMat) return noteMat;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d");
+  x.font = "bold 54px serif";
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.fillStyle = "#fff";
+  x.fillText("♪", 32, 34);
+  noteMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), color: 0x9ff5e0, transparent: true, depthWrite: false, fog: false });
+  return noteMat;
+}
+
+function spawnNote() {
+  const s = new THREE.Sprite(noteMaterial().clone());
+  const a = Math.random() * Math.PI * 2;
+  const r = 1.2 + Math.random() * (SING_RANGE - 2);
+  s.position.set(player.pos.x + Math.cos(a) * r, player.pos.y + 0.6 + Math.random() * 1.2, player.pos.z + Math.sin(a) * r);
+  s.scale.setScalar(0.55);
+  scene.add(s);
+  notes.push({ s, life: 1.6 });
+}
+
+function updateNotes(dt) {
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const n = notes[i];
+    n.life -= dt;
+    n.s.position.y += dt * 0.9;
+    n.s.material.opacity = Math.min(1, n.life / 0.6);
+    if (n.life <= 0) {
+      scene.remove(n.s);
+      n.s.material.dispose();
+      notes.splice(i, 1);
+    }
+  }
+}
+
+/** The edge of the song on the ground, so you can see what is in range. */
+function showSingRing(on) {
+  if (!singRing && on) {
+    singRing = new THREE.Mesh(
+      new THREE.RingGeometry(SING_RANGE - 0.18, SING_RANGE, 64).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x5fe8c8, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
+    );
+    singRing.raycast = () => {};
+    scene.add(singRing);
+  }
+  if (!singRing) return;
+  singRing.visible = on;
+  if (on) singRing.position.set(player.pos.x, player.pos.y + 0.06, player.pos.z);
+}
+
+/** Damage that skips the blood and the sound: for the song, which lands many times a second. */
+function hurtQuietly(z, amount) {
+  if (z.dying > 0 || z.friend) return;
+  z.hp -= amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage();
+  z.flash = Math.max(z.flash, 0.35);
+  if (z.hp <= 0) killZombie(z);
+}
+
+/* ── Space Squirrel ── */
+
+function rocketRescue() {
+  hero.flying = true;
+  hero.flyStart = game.time;
+  player.vy = 24;
+  player.grounded = false;
+  sfx.hero("rocket");
+  banner("ROCKET RESCUE", 1400);
+  fx.explosion(new THREE.Vector3(player.pos.x, player.pos.y + 0.2, player.pos.z), 2, 0xffa040);
+}
+
+/* ── every frame ── */
+
+function updateHero(dt) {
+  const k = heroKey();
+
+  // a skin changed under a running power: the song stops with it
+  if (k !== "squid") hero.singing = false;
+
+  if (hero.singing) {
+    for (const z of zombies) {
+      if (z.friend || z.dying > 0 || z.rising > 0) continue;
+      const dx = z.group.position.x - player.pos.x;
+      const dz = z.group.position.z - player.pos.z;
+      if (dx * dx + dz * dz > SING_RANGE * SING_RANGE || Math.abs((z.y ?? 0) - player.pos.y) > 3) continue;
+      hurtQuietly(z, SING_DPS * dt);
+    }
+    if (game.time >= hero.noteAt) {
+      hero.noteAt = game.time + 0.32;
+      sfx.hero("note", SING_NOTES[(Math.random() * SING_NOTES.length) | 0] * (0.97 + Math.random() * 0.05));
+      spawnNote();
+    }
+  }
+  showSingRing(hero.singing);
+  updateNotes(dt);
+  updateBeams(dt);
+
+  // Cannonball: anything rolled into is finished
+  const rolling = rollingActive();
+  if (rolling) {
+    for (const z of [...zombies]) {
+      if (z.friend || z.dying > 0 || z.rising > 0) continue;
+      const dx = z.group.position.x - player.pos.x;
+      const dz = z.group.position.z - player.pos.z;
+      if (dx * dx + dz * dz > ROLL_REACH * ROLL_REACH || Math.abs((z.y ?? 0) - player.pos.y) > 2) continue;
+      spatter(z.group.position, new THREE.Vector3(0, 1, 0), 10);
+      killZombie(z);
+    }
+    if (game.time >= hero.rollSound) {
+      hero.rollSound = game.time + 0.3;
+      sfx.hero("roll");
+    }
+  }
+  // curled up, there is nothing in your hands
+  vmRoot.visible = !rolling;
+  updateRollBall(dt, rolling);
+  // the roll is over: back to whichever view you were in
+  if (!rolling && hero.rollView != null) {
+    view.mode = hero.rollView;
+    hero.rollView = null;
+  }
+
+  // Space Squirrel: back on the ground, and everything round it goes
+  if (hero.flying && game.time - hero.flyStart > 0.4 && player.grounded) {
+    hero.flying = false;
+    explode(new THREE.Vector3(player.pos.x, player.pos.y + 0.5, player.pos.z), 14, 2500);
+    banner("CRASH LANDING", 1200);
+  }
+}
+
+/*
+ * The ball Cannonball becomes: the same banded yellow shell, all the way
+ * round, rolling the way you are moving. The body is hidden while it is out.
+ */
+let rollBall = null;
+const _rollAxis = new THREE.Vector3();
+
+function makeRollBall() {
+  const g = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({ color: 0xf3c74a, roughness: 0.35, metalness: 0.25 });
+  const band = new THREE.MeshStandardMaterial({ color: 0x2b2b2b, roughness: 0.5 });
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.62, 28, 18), shell);
+  ball.castShadow = true;
+  g.add(ball);
+  for (const r of [0, Math.PI / 3, -Math.PI / 3]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.625, 0.03, 8, 40), band);
+    ring.rotation.y = r;
+    g.add(ring);
+  }
+  const mark = new THREE.Mesh(
+    new THREE.CircleGeometry(0.12, 20),
+    new THREE.MeshStandardMaterial({ color: 0x8fd23a, emissive: 0x8fd23a, emissiveIntensity: 1.2 }),
+  );
+  mark.position.z = 0.63;
+  g.add(mark);
+  g.traverse((o) => (o.raycast = () => {}));
+  scene.add(g);
+  return g;
+}
+
+/*
+ * Cannonball's roll shows you from outside, which needs your body and the
+ * ball — and building them, and compiling their shaders, the moment Z went
+ * down was a stall of a second or more on a tablet. With Cannonball on they
+ * are made as the run starts instead, out of sight, and compiled there.
+ */
+function warmRoll() {
+  if (!isHero("cannon")) return;
+  if (!rollBall) rollBall = makeRollBall();
+  if (!playerBody || bodySkinId !== wallet.equipped) {
+    if (playerBody) scene.remove(playerBody);
+    buildPlayerBody();
+  }
+  const parked = [rollBall, playerBody];
+  for (const o of parked) {
+    o.visible = true;
+    o.position.set(0, -500, 0);
+  }
+  try {
+    renderer.compile(scene, viewCam);
+  } catch {
+    /* compiling early is a nicety; the first roll compiles it otherwise */
+  }
+  for (const o of parked) o.visible = false;
+}
+
+function updateRollBall(dt, rolling) {
+  if (rolling && !rollBall) rollBall = makeRollBall();
+  if (!rollBall) return;
+  rollBall.visible = rolling;
+  if (!rolling) return;
+  rollBall.position.set(player.pos.x, player.pos.y + 0.62, player.pos.z);
+  const v = Math.hypot(player.vel.x, player.vel.z);
+  if (v > 0.05) {
+    // rolling, not sliding: it turns as far as it has travelled over its radius
+    _rollAxis.set(player.vel.z / v, 0, -player.vel.x / v);
+    rollBall.rotateOnWorldAxis(_rollAxis, (v * dt) / 0.62);
+  }
+  if (playerBody) playerBody.visible = false;
+}
+
+/** The Z readout beside the E one: what the skin's own power is doing. */
+function updateHeroHud() {
+  const el = $("hero-btn");
+  const ab = heroAbility();
+  const show = !!ab && (game.running || game.over) && !inLobby;
+  el.classList.toggle("hidden", !show);
+  document.body.classList.toggle("has-hero", show);
+  $("t-hero")?.classList.toggle("hidden", !(show && ab?.z));
+  if (!show) return;
+  const k = heroKey();
+  let state = "";
+  let ready = true;
+  let live = false;
+  const left = (t) => `${Math.max(0, Math.ceil(t - game.time))}s`;
+  if (k === "crab") {
+    state = `${hero.rays} LEFT`;
+    ready = hero.rays > 0;
+  } else if (k === "squid") {
+    live = hero.singing;
+    if (live) state = "SINGING";
+  } else if (k === "tiny") {
+    live = giantActive();
+    state = live ? left(hero.giantUntil) : hero.potionUsed ? "USED" : "";
+    ready = !hero.potionUsed;
+  } else if (k === "cannon") {
+    live = rollingActive();
+    state = live ? left(hero.rollUntil) : hero.rollUsed ? "USED" : "";
+    ready = !hero.rollUsed;
+  } else if (k === "squirrel") {
+    live = hero.flying;
+    state = hero.saveUsed ? "USED" : "READY";
+    ready = !hero.saveUsed;
+  } else if (k === "claw" && game.wave >= 50) {
+    state = "WAVE 50 PASSED";
+    ready = false;
+  } else if (k === "flame" && game.time < hero.hasteUntil) {
+    live = true;
+    state = left(hero.hasteUntil);
+  }
+  el.querySelector(".pk").textContent = ab.z ? "Z" : "★";
+  el.querySelector(".pn").textContent = state ? `${ab.name.toUpperCase()} · ${state}` : ab.name.toUpperCase();
+  el.classList.toggle("active", live);
+  el.classList.toggle("ready", ready && !live);
+  el.classList.toggle("spent", !ready && !live);
+}
+
+/*
+ * What is in your hands, twice: Quad Brawler's second gun and second knife,
+ * or two more blades either side of the knife for Claw Tiger's claw. Each is
+ * a child of the model it copies, so every sway, kick and reload dip of the
+ * real one carries it too. Rebuilt only when the skin changes.
+ */
+function syncHeroHands(...vms) {
+  const k = heroKey();
+  for (const vm of vms) {
+    if (!vm) continue;
+    const want = k === "quad" ? "quad" : k === "claw" && vm === viewmodels.knife ? "claw" : "";
+    if ((vm.userData.copies ?? "") === want) continue;
+    for (const c of vm.children.filter((c) => c.userData.heroCopy)) vm.remove(c);
+    vm.userData.copies = want;
+    if (!want) continue;
+    const base = vm.children.filter((c) => !c.userData.heroCopy);
+    const offsets = want === "quad" ? [[-0.52, 0, 0, 0]] : [[-0.04, 0.012, 0, 0.2], [0.04, 0.012, 0, -0.2]];
+    for (const [x, y, zz, rz] of offsets) {
+      const copy = new THREE.Group();
+      for (const ch of base) copy.add(ch.clone(true));
+      copy.position.set(x, y, zz);
+      copy.rotation.z = rz;
+      copy.userData.heroCopy = true;
+      vm.add(copy);
+    }
+  }
 }
 
 function startReload() {
@@ -7236,6 +7932,7 @@ function switchWeapon(index) {
 function startWave(n) {
   game.wave = n;
   game.toSpawn = Math.round((5 + n * 3) * game.diff.count);
+  heroNewRound(game.toSpawn);
   game.spawnTimer = 0;
   banner(`WAVE ${n}`);
   syncHud();
@@ -7279,6 +7976,7 @@ function movePlayer(dt) {
   const speed =
     (crouching ? CROUCH_SPEED : running ? RUN_SPEED : WALK_SPEED) *
     (powerActive("sprint") ? powerAmount("sprint") : 1) *
+    heroSpeed() *
     (hasPerk("stamin") ? 1.5 : 1) *
     (aiming() ? AIM_WALK : 1);
 
@@ -7348,7 +8046,8 @@ function movePlayer(dt) {
   const bobAmount = player.grounded ? Math.sin(player.bob) * 0.035 : 0;
 
   // ease between standing and sitting rather than snapping
-  const targetEye = crouching ? CROUCH_EYE : EYE;
+  // a Special OP skin may stand shorter or taller — or be a ball on the ground
+  const targetEye = rollingActive() ? 0.75 : (crouching ? CROUCH_EYE : EYE) * heroHeight();
   eyeHeight += (targetEye - eyeHeight) * Math.min(1, dt * 11);
 
   /*
@@ -7433,6 +8132,9 @@ function movePlayer(dt) {
     playerBody.position.set(player.pos.x, player.pos.y, player.pos.z);
     // face the way you are looking, flattened: the body does not tip forward
     playerBody.rotation.y = Math.atan2(camDir.x, camDir.z);
+    // as tall as the skin makes you, and head over heels while rolling
+    playerBody.scale.setScalar(heroHeight());
+    playerBody.rotation.x = rollingActive() ? game.time * 9 : 0;
 
     // legs walk when you do, and the whole thing crouches when you crouch
     const speed = Math.hypot(player.vel.x, player.vel.z);
@@ -7493,6 +8195,7 @@ const sep = new THREE.Vector3();
 
 function updateZombies(dt) {
   let stepsHeard = 0; // footfalls this frame: a crowd should not machine-gun them
+  const friendsOut = zombies.some((z) => z.friend && !(z.dying > 0));
   // Cryo Burst stops them dead; Tar Field slows the whole horde.
   const hordeK = powerActive("freeze") ? 0 : powerActive("slowfield") ? powerAmount("slowfield") : 1;
 
@@ -7630,6 +8333,12 @@ function updateZombies(dt) {
       continue;
     }
 
+    // a Money Crab friend fights for you, and is moved by its own rules
+    if (z.friend) {
+      updateFriend(z, dt);
+      continue;
+    }
+
     // Contact kill: anything that reaches you dies where it stands.
     // Ghost: they lose you entirely and wander off on their own bearing.
     const hidden = powerActive("cloak");
@@ -7638,7 +8347,29 @@ function updateZombies(dt) {
       0,
       (hidden ? g.position.z + Math.sin(z.wander) * 25 : lureActive() ? lure.z : player.pos.z) - g.position.z,
     );
-    const dist = hidden ? 99 : toPlayer.length();
+    let dist = hidden ? 99 : toPlayer.length();
+    /*
+     * A Money Crab friend is a zombie that went over, and the horde goes for
+     * it: any it is nearer than you, inside FRIEND_AGGRO, turn on it instead.
+     */
+    let prey = null;
+    if (friendsOut && !hidden && !lureActive()) {
+      let best = Math.min(dist, FRIEND_AGGRO) ** 2;
+      for (const f of zombies) {
+        if (!f.friend || f.dying > 0) continue;
+        const fx2 = f.group.position.x - g.position.x;
+        const fz2 = f.group.position.z - g.position.z;
+        const d2 = fx2 * fx2 + fz2 * fz2;
+        if (d2 < best) {
+          best = d2;
+          prey = f;
+        }
+      }
+      if (prey) {
+        toPlayer.set(prey.group.position.x - g.position.x, 0, prey.group.position.z - g.position.z);
+        dist = Math.sqrt(best);
+      }
+    }
     toPlayer.normalize();
 
     // keep the horde from stacking into one body
@@ -7731,6 +8462,9 @@ function updateZombies(dt) {
     if (held) z.para -= dt;
     else z.paraT = 0;
     const paraK = held ? 0.06 : 1;
+    // caught by a Flame Head fireball: half speed for ten seconds
+    const slowed = (z.slowUntil ?? 0) > game.time;
+    const zSpeed = z.speed * (slowed ? 0.5 : 1);
 
     const keepAway = z.kind === "marksman" && dist < 26;
     // mid-leap it is carried by the leap, not walking, and nothing stops it
@@ -7741,20 +8475,24 @@ function updateZombies(dt) {
       g.position.z += z.leapVz * dt;
     } else if (keepAway) {
       const stunK0 = ((z.stun ?? 0) > 0 ? 0.25 : 1) * paraK;
-      g.position.x -= mvx * z.speed * hordeK * stunK0 * dt;
-      g.position.z -= mvz * z.speed * hordeK * stunK0 * dt;
+      g.position.x -= mvx * zSpeed * hordeK * stunK0 * dt;
+      g.position.z -= mvz * zSpeed * hordeK * stunK0 * dt;
     } else if (dist > 1.35) {
       const stunK = ((z.stun ?? 0) > 0 ? 0.25 : 1) * paraK;
       if ((z.stun ?? 0) > 0) z.stun -= dt;
-      g.position.x += (mvx * z.speed * hordeK * stunK + sep.x * 5) * dt;
-      g.position.z += (mvz * z.speed * hordeK * stunK + sep.z * 5) * dt;
+      g.position.x += (mvx * zSpeed * hordeK * stunK + sep.x * 5) * dt;
+      g.position.z += (mvz * zSpeed * hordeK * stunK + sep.z * 5) * dt;
     } else {
       g.position.x += sep.x * 4 * dt;
       g.position.z += sep.z * 4 * dt;
 
       z.attackCd -= dt;
       // can't claw you from the top of a crate
-      if (z.attackCd <= 0 && hordeK > 0 && !held && Math.abs(z.y - player.pos.y) < 1.6) {
+      if (prey && z.attackCd <= 0 && hordeK > 0 && !held && Math.abs(z.y - (prey.y ?? 0)) < 1.6) {
+        z.attackCd = 1.05;
+        z.attackT = 0;
+        hurtFriend(prey, z.damage);
+      } else if (!prey && z.attackCd <= 0 && hordeK > 0 && !held && Math.abs(z.y - player.pos.y) < 1.6) {
         z.attackCd = 1.05;
         z.attackT = 0; // the swing that goes with it
         if (Math.random() < 0.6) sfx.screech(new THREE.Vector3(g.position.x, z.y + 1.6, g.position.z), z.persona.seed / 100);
@@ -7784,7 +8522,7 @@ function updateZombies(dt) {
     z.jumpCd -= dt;
 
     // nothing with no legs is going up a wall after you
-    if (dy > FLOOR_RISE && touching && dist < 10 && !z.crawler) z.climbing = true;
+    if (!prey && dy > FLOOR_RISE && touching && dist < 10 && !z.crawler) z.climbing = true;
 
     if (z.climbing) {
       if (dy < 0.4 || !touching) {
@@ -7854,7 +8592,7 @@ function updateZombies(dt) {
        * low cover in its way gets one hop that carries it over, not a hop on
        * the spot until it happens to drift across the top.
        */
-      if (z.grounded && !leaping && !held && z.jumpCd <= 0 && !z.crawler) {
+      if (!prey && z.grounded && !leaping && !held && z.jumpCd <= 0 && !z.crawler) {
         const rise = blockedBy - z.y;
         const playerUp = Math.abs(player.pos.y - blockedBy) < 0.6;
         if (
@@ -7909,7 +8647,7 @@ function updateZombies(dt) {
      * steps, or they read as clockwork.
      */
     const fast = (z.kind === "runner" || z.kind === "finisher") && !z.crawler;
-    z.phase += dt * z.speed * hordeK * paraK * (fast ? 1.9 : z.crawler ? 4.2 : 3.4);
+    z.phase += dt * zSpeed * hordeK * paraK * (fast ? 1.9 : z.crawler ? 4.2 : 3.4);
     // a footfall at each step, from the few close enough to hear
     const stepS = Math.sign(Math.sin(z.phase));
     if (stepS !== z.stepS) {
@@ -7940,7 +8678,8 @@ function updateZombies(dt) {
       z.persona,
       game.time,
     );
-    z.rig.uniforms.uShock.value.setRGB(0.35, 0.75, 1).multiplyScalar(held ? 0.7 + Math.random() * 0.9 : 0);
+    if (slowed && !held) z.rig.uniforms.uShock.value.setRGB(1, 0.42, 0.08).multiplyScalar(0.45);
+    else z.rig.uniforms.uShock.value.setRGB(0.35, 0.75, 1).multiplyScalar(held ? 0.7 + Math.random() * 0.9 : 0);
 
     // hit flash
     if (z.flash > 0) {
@@ -7984,11 +8723,22 @@ function updateZombies(dt) {
 
 function hurtPlayer(amount, by) {
   if (powerActive("shield")) return; // Bulwark: nothing gets through at all
+  if (heroUntouchable()) return; // rolling, or up in the air on a Rocket Rescue
   if (!player.alive) return;
   if (game.over) return;
   // Plating takes its share off whatever is left
   if (powerActive("armour")) amount *= 1 - powerAmount("armour");
+  // and a Special OP skin may take its own
+  amount *= heroTaken();
   if (amount <= 0) return;
+  // Space Squirrel: the hit that would leave you on 1 health launches you instead, once a round
+  if (isHero("squirrel") && !hero.saveUsed && player.hp - amount < 1) {
+    hero.saveUsed = true;
+    player.hp = 1;
+    rocketRescue();
+    syncHud();
+    return;
+  }
   if (by) game.killedBy = by; // whoever lands the last blow gets named
   player.hp -= amount;
   player.lastHit = game.time;
@@ -8074,6 +8824,8 @@ function animate() {
         game.intermission = 4;
         sfx.waveClear();
         banner(`WAVE ${game.wave} CLEARED`, 2600);
+        // the Money Crab's friends go home with the round
+        if (dismissFriends()) toast("YOUR ZOMBIE FRIENDS WENT HOME");
         player.hp = Math.min(player.maxHp, player.hp + 25);
         // paid for surviving it, and paid more for surviving a worse one
         const paid = game.diff.coins ?? COINS_PER_WAVE;
@@ -8121,14 +8873,29 @@ function animate() {
 
     // Banked clicks first: a tap that starts and ends between two frames
     // used to be dropped entirely, which felt like the gun not firing.
+    // Quad Brawler on a mouse: the left button is the left gun and the right
+    // button the right one. On a tablet, or by Auto Shoot, both go together.
+    const twoTriggers = isHero("quad") && !touchMode;
     while (game.queued > 0 && game.cooldown <= 0 && game.reloadTimer <= 0) {
       game.queued--;
+      game.hands = twoTriggers ? "left" : "both";
+      fire();
+    }
+    while (twoTriggers && (game.queuedRight ?? 0) > 0 && game.cooldown <= 0 && game.reloadTimer <= 0) {
+      game.queuedRight--;
+      game.hands = "right";
       fire();
     }
     // Holding the trigger keeps firing on every weapon, not just the auto
     // ones. Nothing about moving, sprinting or reloading blocks this.
-    if ((game.triggerHeld || autoPull) && game.cooldown <= 0 && game.reloadTimer <= 0) fire();
+    const wantLeft = game.triggerHeld || autoPull;
+    const wantRight = twoTriggers && game.triggerRight;
+    if ((wantLeft || wantRight) && game.cooldown <= 0 && game.reloadTimer <= 0) {
+      game.hands = !twoTriggers || autoPull || (wantLeft && wantRight) ? "both" : wantLeft ? "left" : "right";
+      fire();
+    }
     game.queued = Math.min(game.queued, 2);
+    game.queuedRight = Math.min(game.queuedRight ?? 0, 2);
 
     // the rest of a burst fires itself
     if (game.burstLeft > 0) {
@@ -8141,6 +8908,7 @@ function animate() {
     }
 
     updateProjectiles(dt);
+    updateHero(dt);
     updateHazards(dt);
     updateDrops(dt);
     updateDropped(dt);
@@ -8155,6 +8923,7 @@ function animate() {
       hudAcc = 0;
       renderBonuses();
       updatePowerHud();
+      updateHeroHud();
       updateBoxPrompt();
     }
 
@@ -8464,6 +9233,9 @@ addEventListener("keydown", (e) => {
     switchWeapon(n === 0 ? 9 : n - 1);
   }
   if (e.code === "KeyE") activatePower();
+  // Z: a Special OP skin's own power. Never on the key's own repeat — the
+  // ice cream ray fires once per press, however long it is held
+  if (e.code === "KeyZ" && !e.repeat) heroZ();
   if (e.code === "KeyB" && game.prep > 0) {
     game.prep = 0;
     banner(`WAVE ${game.wave}`, 2200);
@@ -8490,7 +9262,8 @@ addEventListener("keydown", (e) => {
       toast(VIEWS[view.mode].name.toUpperCase());
     }
   }
-  if (e.code === "Space" && player.grounded) {
+  // a singer stands still: no jumping mid-song either
+  if (e.code === "Space" && player.grounded && !hero.singing) {
     crouching = false; // you cannot jump from a sit
     player.vy = 7.2;
     player.grounded = false;
@@ -8520,7 +9293,18 @@ const heldButtons = new Set();
 
 function syncButtons() {
   game.triggerHeld = heldButtons.has(0);
-  setAiming(heldButtons.has(2));
+  /*
+   * Quad Brawler has a gun in each hand, so each button is a trigger: left
+   * is the left gun, right is the right gun. The right button cannot also be
+   * the sights, so with these four arms there are none.
+   */
+  if (isHero("quad")) {
+    game.triggerRight = heldButtons.has(2);
+    setAiming(false);
+  } else {
+    game.triggerRight = false;
+    setAiming(heldButtons.has(2));
+  }
 }
 
 function buttonDown(e) {
@@ -8529,6 +9313,7 @@ function buttonDown(e) {
   if (heldButtons.has(e.button)) return; // pointer and mouse both reported it
   heldButtons.add(e.button);
   if (e.button === 0) game.queued++; // bank it so the loop cannot miss a tap
+  if (e.button === 2 && isHero("quad")) game.queuedRight = (game.queuedRight ?? 0) + 1;
   syncButtons();
 }
 
@@ -8536,6 +9321,7 @@ function buttonUp(e) {
   if (touchMode || e.pointerType === "touch") return;
   if (!heldButtons.delete(e.button)) return;
   if (e.button === 0) game.queued = 0;
+  if (e.button === 2) game.queuedRight = 0;
   syncButtons();
 }
 
@@ -8557,6 +9343,7 @@ addEventListener("contextmenu", (e) => {
 const releaseAll = () => {
   heldButtons.clear();
   game.queued = 0;
+  game.queuedRight = 0;
   syncButtons();
 };
 
@@ -8683,7 +9470,9 @@ function applySkin(s) {
   // the figure on the main screen wears it, gear and all
   lobbyFigure(s);
   // and so do the arms you see in first person
-  setArmsLook({ skin: s.skin, sleeve: s.primary, glove: s.accent ?? null, accent: s.secondary ?? null, glow: s.glow || null });
+  // a Special OP character's own hands, not a glove in its accent colour
+  const glove = s.look && "glove" in s.look ? s.look.glove : s.accent ?? null;
+  setArmsLook({ skin: s.skin, sleeve: s.primary, glove, accent: s.secondary ?? null, glow: s.glow || null });
 }
 
 let previewed = skinById(wallet.equipped);
@@ -8722,7 +9511,9 @@ function renderSkinList() {
                 ? "EQUIPPED"
                 : have
                   ? "OWNED"
-                  : r.currency === "aed"
+                  : s.codeOnly
+                    ? "CODE ONLY"
+                    : r.currency === "aed"
                     ? `${formatAed(priceOfSkin(s))} AED`
                     : deal
                       ? `<s>${r.cost}</s> ${priceOfSkin(s)}`
@@ -8763,11 +9554,25 @@ function renderSkinDetail() {
   const price = priceOfSkin(s);
   const gift = have ? null : bogoGiftFor(s);
 
+  /*
+   * Custom is the code's alone. Not unlocked, its button unlocks it there and
+   * then — from a code box of its own when the code has not been entered
+   * (a guest's code is forgotten on every reload, and the box on the main
+   * screen is hidden behind this one), or by switching a code that was
+   * entered back on. It used to be a disabled "UNLOCKED BY THE MASTER CODE",
+   * which reads exactly like an EQUIP button that does not work.
+   */
+  const codeLocked = s.codeOnly && !have;
+  const codeAct = wallet.code.redeemed ? "code-on" : "code-unlock";
   const action = equipped
     ? "EQUIPPED"
     : have
       ? "EQUIP"
-      : realMoney
+      : codeLocked
+        ? wallet.code.redeemed
+          ? "TURN THE MASTER CODE ON AND EQUIP"
+          : "UNLOCK AND EQUIP"
+        : realMoney
         ? `BUY — ${formatAed(price)} AED`
         : price < r.cost
           ? `BUY — ${price} COINS (WAS ${r.cost})`
@@ -8775,22 +9580,81 @@ function renderSkinDetail() {
 
   const affordable = have || (!realMoney && wallet.coins >= price);
 
+  /*
+   * The button goes straight under the name, with the Custom skin's code box
+   * above it when there is one, so you never have to scroll to it. At the
+   * foot of the panel it sat under every power card, and on a laptop screen
+   * (less Edge's own bars) EQUIP started below the bottom edge.
+   */
+  const codeBoxHtml =
+    codeLocked && !wallet.code.redeemed
+      ? `<div class="det-card custom-box">
+           <div class="det-label">MASTER CODE</div>
+           <input id="custom-code" maxlength="120" autocomplete="off" spellcheck="false" placeholder="type the master code">
+           <div class="det-desc">Custom is unlocked only by the master code. When you are not signed in, the game
+             forgets the code each time the page reloads, so type it again here.</div>
+         </div>`
+      : "";
+  const buttonHtml = `<button class="det-buy ${have ? "owned" : ""}" style="--r:${r.colour}"
+            data-act="${equipped ? "" : have ? "equip" : codeLocked ? codeAct : realMoney ? "pay" : "buy"}"
+            ${equipped || (!have && !affordable && !realMoney) ? "disabled" : ""}>${action}</button>`;
+  const noteHtml =
+    realMoney && !have && !s.codeOnly
+      ? `<div class="det-note ${payBlockedBecause() ? "warn" : ""}">${
+          payBlockedBecause() ??
+          "Paid through Stripe. The skin is yours the moment Stripe confirms the payment — never before."
+        }</div>`
+      : !have && !affordable && !s.codeOnly
+        ? `<div class="det-note">You need ${price - wallet.coins} more coins.
+           You earn 5 to 25 coins a wave, depending on the difficulty.</div>`
+        : "";
+
   $("skins-detail").innerHTML = `
     <div style="--r:${r.colour}">
       <div class="det-name">${s.name}</div>
       <div class="det-rar">${r.label}</div>
     </div>
 
+    ${codeBoxHtml}
+    ${buttonHtml}
+    ${noteHtml}
+
     <div class="det-card" style="--r:${r.colour}">
       <div class="det-label">POWER — 60 SECOND COOLDOWN</div>
       <div class="det-power">${p ? p.name : "None"}</div>
-      <div class="det-desc">${p ? p.desc : "The starter kit carries no power at all."}</div>
+      <div class="det-desc">${
+        p ? p.desc : s.codeOnly ? "Nothing yet — type below what you want E to do." : "The starter kit carries no power at all."
+      }</div>
     </div>
+
+    ${
+      s.ability
+        ? `<div class="det-card" style="--r:${r.colour}">
+             <div class="det-label">${s.ability.z ? "SECOND POWER — PRESS Z" : "SECOND POWER — ALWAYS ON"}</div>
+             <div class="det-power">${s.ability.name}</div>
+             <div class="det-desc">${s.ability.text}</div>
+           </div>`
+        : ""
+    }
+
+    ${
+      s.codeOnly && have
+        ? `<div class="det-card custom-box">
+             <div class="det-label">TYPE YOUR POWER</div>
+             <input id="custom-power" maxlength="200" autocomplete="off" spellcheck="false"
+                    placeholder="e.g. freeze them and heal me 100 for 20 seconds" value="${attrSafe(wallet.custom)}">
+             <button class="det-buy small" style="--r:${r.colour}" data-act="custom">MAKE IT MY POWER</button>
+             <div class="det-desc">Words it knows: heal, regen, faster, steady, infinite ammo, refill, damage,
+               shoot faster, slow, freeze, push, explode, invisible, decoy, invincible, armour, lifesteal,
+               thorns, double points, kill all. Add numbers: "for 20 seconds", "3x", "50%".</div>
+           </div>`
+        : ""
+    }
 
     <div class="det-card">
       <div class="det-label">WEARING</div>
       <div class="det-wear">
-        ${(s.gear.length ? s.gear : ["standard issue"])
+        ${(s.costume ? ["character body"] : s.gear.length ? s.gear : ["standard issue"])
           .map((g) => `<span class="wear">${g.toUpperCase()}</span>`)
           .join("")}
       </div>
@@ -8802,23 +9666,7 @@ function renderSkinDetail() {
              (${rarityOf(gift.rarity).label}) comes with it, free. It is added as
              soon as you buy — there is nothing to claim.</div>`
         : ""
-    }
-
-    ${
-      realMoney && !have
-        ? `<div class="det-note ${payBlockedBecause() ? "warn" : ""}">${
-            payBlockedBecause() ??
-            "Paid through Stripe. The skin is yours the moment Stripe confirms the payment — never before."
-          }</div>`
-        : !have && !affordable
-          ? `<div class="det-note">You need ${price - wallet.coins} more coins.
-             You earn 5 to 25 coins a wave, depending on the difficulty.</div>`
-          : ""
-    }
-
-    <button class="det-buy ${have ? "owned" : ""}" style="--r:${r.colour}"
-            data-act="${equipped ? "" : have ? "equip" : realMoney ? "pay" : "buy"}"
-            ${equipped || (!have && !affordable && !realMoney) ? "disabled" : ""}>${action}</button>`;
+    }`;
 }
 
 function renderStore() {
@@ -8873,9 +9721,64 @@ $("skins-detail").addEventListener("click", (e) => {
   } else if (el.dataset.act === "equip") {
     equip(previewed);
     sfx.unlock();
+  } else if (el.dataset.act === "custom") {
+    setCustomPower();
+    return;
+  } else if (el.dataset.act === "code-unlock") {
+    unlockCustom();
+    return;
+  } else if (el.dataset.act === "code-on") {
+    setCodeActive(true);
+    syncCodeTokens();
+    renderStarterButton();
+    renderCodeBox();
+    equip(previewed);
+    sfx.unlock();
+    toast("CODE ON — CUSTOM EQUIPPED");
   }
   renderStore();
 });
+
+/* The Custom skin's power: read out of what was typed, and kept with the wallet. */
+function setCustomPower() {
+  const box = $("custom-power");
+  if (!box) return;
+  wallet.custom = box.value.trim().slice(0, 200);
+  saveWallet();
+  const p = powerFromText(wallet.custom);
+  if (p) {
+    sfx.unlock();
+    toast("POWER SET — PRESS E IN A GAME");
+  } else {
+    sfx.dryFire();
+    toast("TRY WORDS LIKE HEAL, FREEZE, EXPLODE, INVISIBLE, FASTER OR DAMAGE");
+  }
+  renderStore();
+}
+
+/* The code typed on the Custom skin itself: right, and it is unlocked and worn at once. */
+function unlockCustom() {
+  const typed = $("custom-code")?.value ?? "";
+  if (!tidy(typed)) {
+    sfx.dryFire();
+    toast("TYPE THE MASTER CODE IN THE BOX FIRST");
+    $("custom-code")?.focus();
+    return;
+  }
+  if (redeem(typed)) {
+    equip(previewed);
+    toast("CUSTOM EQUIPPED");
+  } else toast("THAT CODE DOES NOT WORK");
+  renderStore();
+}
+
+$("skins-detail").addEventListener("keydown", (e) => {
+  if (e.target.id === "custom-power" && e.key === "Enter") setCustomPower();
+  if (e.target.id === "custom-code" && e.key === "Enter") unlockCustom();
+});
+
+/** For putting what was typed back into an attribute without it breaking out. */
+const attrSafe = (v) => String(v ?? "").replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]);
 
 /* ── redeem code ─────────────────────────────────────────────── */
 
@@ -8924,10 +9827,10 @@ function renderCodeBox() {
     <div id="code-msg"></div>`;
 }
 
-function redeem() {
-  const input = $("code-input");
-  const entry = tidy(input.value);
-  if (!entry) return;
+/** Try a code: from the box on the main screen, or the one on the Custom skin. True if it worked. */
+function redeem(typed = $("code-input")?.value ?? "") {
+  const entry = tidy(typed);
+  if (!entry) return false;
 
   if (entry === tidy(REDEEM_CODE)) {
     const n = redeemCode();
@@ -8943,10 +9846,11 @@ function redeem() {
     );
     sfx.unlock();
     if (!$("skins").classList.contains("hidden")) renderStore();
-  } else {
-    codeMessage("THAT CODE DOES NOT WORK", false);
-    sfx.dryFire();
+    return true;
   }
+  codeMessage("THAT CODE DOES NOT WORK", false);
+  sfx.dryFire();
+  return false;
 }
 
 $("code-box").addEventListener("click", (e) => {
@@ -9598,6 +10502,10 @@ function toLobby() {
   ui.dead.classList.add("hidden");
   ui.lobby.classList.remove("hidden");
   $("power-btn").classList.add("hidden");
+  $("hero-btn").classList.add("hidden");
+  $("t-hero").classList.add("hidden");
+  document.body.classList.remove("has-hero");
+  resetHero();
   renderPanel();
 }
 
@@ -9704,6 +10612,8 @@ function resetGame() {
 
   renderLoadout();
   resetPower();
+  resetHero();
+  warmRoll();
   startWave(game.startWaveAt ?? 1);
   syncHud();
 }
@@ -9830,6 +10740,8 @@ function soldierLook(s) {
     hair: 0x1e1812,
     hairLeft: 1,
     seed: Math.random() * 10,
+    // a Special OP character may go bare-handed, in shorts or short sleeves
+    ...(s.look ?? {}),
   };
 }
 
@@ -10108,7 +11020,7 @@ function pressButton(what, t) {
     game.triggerHeld = true;
     fireTouchId = t.identifier;
   }
-  if (what === "jump" && player.grounded && player.alive) {
+  if (what === "jump" && player.grounded && player.alive && !hero.singing) {
     player.vy = 7.2;
     player.grounded = false;
   }
@@ -10117,6 +11029,7 @@ function pressButton(what, t) {
   if (what === "aim") setAiming(!aim.held);
   if (what === "crouch") crouchHeld = !crouchHeld;
   if (what === "power") activatePower();
+  if (what === "hero") heroZ();
   if (what === "box") useBox();
   if (what === "withdraw" && nearThing?.kind === "bank") useBank(true);
   // the three that had no button on a tablet at all
@@ -10787,6 +11700,23 @@ if (import.meta.env.DEV) {
     magnifyOf,
     liveCap,
     scene,
+    // the Special OP skins, so a test can wear one and press Z headlessly
+    heroZ,
+    hero,
+    heroKey,
+    hurtPlayer,
+    spawnZombie,
+    wallet,
+    equip,
+    skinById,
+    swing,
+    weaponById,
+    shootOnce,
+    explode,
+    activatePower,
+    get power() {
+      return power;
+    },
     // the knife: its viewmodel, the blade's stain and the bleed, so a test can
     // check the thrust and the blood without a GPU to look at them with
     // the starter loadout, so a test can buy, pick and seed a run headlessly

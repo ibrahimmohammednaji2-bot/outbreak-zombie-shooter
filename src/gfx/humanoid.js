@@ -29,6 +29,7 @@
  */
 
 import * as THREE from "three";
+import { COSTUMES } from "./costumes.js";
 
 /* ═══════════════════════════ the skeleton ═══════════════════════════ */
 
@@ -1805,6 +1806,8 @@ export function applyLook(rig, look) {
 export function dressGear(rig, skin) {
   for (const g of rig.gear) g.removeFromParent();
   rig.gear.length = 0;
+  // a costume may have hidden the head; the next skin gets it back
+  rig.bones.head.scale.setScalar(1);
   const gear = skin.gear ?? [];
   const prim = new THREE.MeshStandardMaterial({ color: skin.primary ?? 0x4a5a6a, roughness: 0.78 });
   const sec = new THREE.MeshStandardMaterial({ color: skin.secondary ?? 0x2c3340, roughness: 0.6, metalness: 0.2 });
@@ -1932,6 +1935,28 @@ export function dressGear(rig, skin) {
       tail.rotation.z = 0.15;
       add("chest", tail);
     }
+  }
+
+  /*
+   * A Special OP skin: the character's own body on top (src/gfx/costumes.js).
+   * Its pieces are placed where they sit on a person in the rest pose, so
+   * `put` takes the bone's own rest position off before adding them.
+   */
+  const costume = skin.costume && COSTUMES[skin.costume];
+  if (costume) {
+    costume({
+      put(bone, mesh, at) {
+        const o = BONE_DEFS[B[bone]][2];
+        mesh.position.set(at[0] - o[0], at[1] - o[1], at[2] - o[2]);
+        add(bone, mesh);
+        // glass throws no shadow
+        if (mesh.material?.transparent) mesh.castShadow = false;
+        return mesh;
+      },
+      hideHead() {
+        rig.bones.head.scale.setScalar(0.001);
+      },
+    });
   }
 }
 
