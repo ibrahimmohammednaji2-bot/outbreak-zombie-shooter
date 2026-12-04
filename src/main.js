@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FREE_FOR_EVERYONE } from "./free.js";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
@@ -11599,7 +11600,8 @@ $("revive-btn").addEventListener("click", reviveWithToken);
  * they did not want what it gives.
  */
 function syncCodeTokens() {
-  const on = wallet.code.redeemed && wallet.code.active;
+  // the code, or everything being free for everyone (src/free.js)
+  const on = FREE_FOR_EVERYONE || (wallet.code.redeemed && wallet.code.active);
   if (on && !shop.unlimitedFromCode) grantUnlimited();
   if (!on && shop.unlimitedFromCode) revokeUnlimited();
   /*
@@ -11611,6 +11613,8 @@ function syncCodeTokens() {
   if (!on && shop.vipFromCode) revokeVipFromCode();
 }
 syncCodeTokens();
+// say so on the main screen while everything is free (src/free.js)
+$("free-ribbon").classList.toggle("hidden", !FREE_FOR_EVERYONE);
 
 renderShopButton();
 renderStarterButton();

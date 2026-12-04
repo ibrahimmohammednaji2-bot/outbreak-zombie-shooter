@@ -16,6 +16,7 @@ import { readSave, writeSave, restoreLast } from "./account.js";
 // shop.js imports nothing, so the dependency only ever runs this way.
 import { offerOfTheDay, namedDealIndex, bogoReward } from "./shop.js";
 import { aedToday } from "./offer.js";
+import { FREE_FOR_EVERYONE } from "./free.js";
 
 export const RARITIES = [
   { id: "common", label: "COMMON", colour: "#9aa0a6", cost: 50, currency: "coins", sat: 0.16, light: 0.4 },
@@ -481,6 +482,7 @@ export function saveWallet() {
 /** Swap in the progress belonging to whoever just signed in. */
 export function reloadWallet() {
   Object.assign(wallet, normalise(readSave()));
+  dropUnowned();
 }
 
 /** Keep what a guest earned and write it into the profile they just made. */
@@ -493,9 +495,17 @@ export function resetWallet() {
   Object.assign(wallet, normalise(null));
 }
 
+/*
+ * Everything the master code lends — on for one player while their code is,
+ * and for every player while src/free.js says everything is free.
+ */
+export const everythingUnlocked = () => FREE_FOR_EVERYONE || wallet.code.active;
+
 // The redeem code is an override rather than a purchase, so switching it
 // off hands everything back.
-export const owns = (id) => wallet.code.active || wallet.owned.includes(id);
+export const owns = (id) => everythingUnlocked() || wallet.owned.includes(id);
+// and on load, a skin worn but no longer yours is taken off (see dropUnowned)
+dropUnowned();
 export const boughtOutright = (id) => wallet.owned.includes(id);
 
 export function earnCoins(n) {
@@ -633,10 +643,17 @@ export function redeemCode() {
 export function setCodeActive(on) {
   wallet.code.active = !!on;
   // an equipped skin you no longer own falls back to the starter
-  if (!wallet.code.active && !wallet.owned.includes(wallet.equipped)) {
-    wallet.equipped = SKINS[0].id;
-  }
+  dropUnowned();
   saveWallet();
+}
+
+/*
+ * A skin worn but no longer yours — the code switched off, or free-for-all
+ * over — goes back to the starter. Checked on load as well, or the end of a
+ * free weekend would leave everyone still wearing what they never got.
+ */
+export function dropUnowned() {
+  if (!owns(wallet.equipped)) wallet.equipped = SKINS[0].id;
 }
 
 export function equip(skin) {

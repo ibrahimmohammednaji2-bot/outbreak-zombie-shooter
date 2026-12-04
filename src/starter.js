@@ -16,7 +16,7 @@
  * not end up as a second, disagreeing copy of it.
  */
 
-import { wallet } from "./skins.js";
+import { wallet, everythingUnlocked } from "./skins.js";
 import { account, signedIn } from "./account.js";
 import { aedToday, coinsToday } from "./offer.js";
 
@@ -188,12 +188,12 @@ export function saveStarter() {
  * switching the code off hands it all back except what was actually bought.
  */
 export const ownsGun = (id) =>
-  id === FREE_GUN || wallet.code.active || starter.owned.includes(id);
+  id === FREE_GUN || everythingUnlocked() || starter.owned.includes(id);
 
 export const boughtGun = (id) => starter.owned.includes(id);
 
 /** Is the upgrade yours — bought, or lent by the code? */
-export const hasUpgrade = () => wallet.code.active || starter.upgraded;
+export const hasUpgrade = () => everythingUnlocked() || starter.upgraded;
 
 /** Returns "ok", "poor", "real-money", or "owned". */
 export function buyGun(id, saveWallet) {
@@ -220,7 +220,7 @@ export function buyUpgrade() {
 /* ── how many you can carry ──────────────────────────────────── */
 
 /** Slots you can actually use: all ten while the code is on. */
-export const maxSlots = () => (wallet.code.active ? MAX_SLOTS : starter.slots);
+export const maxSlots = () => (everythingUnlocked() ? MAX_SLOTS : starter.slots);
 
 /** You own this many slots outright, code or no code. */
 export const boughtSlots = () => starter.slots;

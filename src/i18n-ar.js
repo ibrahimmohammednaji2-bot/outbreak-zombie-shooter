@@ -187,6 +187,8 @@ const BASE = {
   "YOUR ZOMBIE FRIEND WAS KILLED": "قُتل صديقك الزومبي",
   "CHARACTER BODY": "جسم الشخصية",
   "None": "لا شيء",
+  "EVERYTHING IS FREE": "كل شيء مجاني",
+  "Every skin, weapon, upgrade and VIP is unlocked for you right now.": "كل السكنات والأسلحة والترقيات والعضويات مفتوحة لك الآن.",
   "UNLOCK AND EQUIP": "افتح وارتدِ",
   "TURN THE MASTER CODE ON AND EQUIP": "شغّل الرمز الرئيسي وارتدِ",
   "type the master code": "اكتب الرمز الرئيسي",
