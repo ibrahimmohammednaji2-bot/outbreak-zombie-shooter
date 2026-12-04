@@ -14,6 +14,8 @@
  * pretending to sell something.
  */
 
+import { IN_PLAY_APP } from "./platform.js";
+
 /*
  * WHERE THE SERVER LIVES
  *
@@ -64,6 +66,8 @@ export const payReady = () => paymentsConfigured() && token() !== null;
  * pressed rather than only after.
  */
 export function payBlockedBecause() {
+  // Google Play allows only its own billing inside an app, so the Play version sells nothing for money
+  if (IN_PLAY_APP) return "The Play Store version has no purchases with money.";
   if (!paymentsConfigured()) {
     return "Payments are not switched on yet — the game needs its server hosted and its address set in src/pay.js.";
   }

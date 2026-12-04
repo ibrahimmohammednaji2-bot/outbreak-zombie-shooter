@@ -187,6 +187,8 @@ const BASE = {
   "YOUR ZOMBIE FRIEND WAS KILLED": "قُتل صديقك الزومبي",
   "CHARACTER BODY": "جسم الشخصية",
   "None": "لا شيء",
+  "NOT IN THIS VERSION": "غير متوفر في هذه النسخة",
+  "The Play Store version has no purchases with money.": "لا توجد مشتريات بالمال في نسخة متجر Play.",
   "EVERYTHING IS FREE": "كل شيء مجاني",
   "Every skin, weapon, upgrade and VIP is unlocked for you right now.": "كل السكنات والأسلحة والترقيات والعضويات مفتوحة لك الآن.",
   "UNLOCK AND EQUIP": "افتح وارتدِ",

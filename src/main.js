@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FREE_FOR_EVERYONE } from "./free.js";
+import { IN_PLAY_APP } from "./platform.js";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
@@ -9494,9 +9495,11 @@ function renderSkinList() {
     const rowPrice = uniform ? prices[0] : r.cost;
     const cheaper = r.currency === "coins" && rowPrice < r.cost;
     const price = r.currency === "aed"
-      ? rowPrice < r.cost
-        ? `<s>${r.cost}</s> ${formatAed(rowPrice)} AED`
-        : `${r.cost} AED`
+      ? IN_PLAY_APP
+        ? NOT_HERE
+        : rowPrice < r.cost
+          ? `<s>${r.cost}</s> ${formatAed(rowPrice)} AED`
+          : `${r.cost} AED`
       : cheaper
         ? `<s>${r.cost}</s> ${rowPrice}`
         : `${r.cost}`;
@@ -9515,7 +9518,7 @@ function renderSkinList() {
                   : s.codeOnly
                     ? "CODE ONLY"
                     : r.currency === "aed"
-                    ? `${formatAed(priceOfSkin(s))} AED`
+                    ? aedPrice(priceOfSkin(s))
                     : deal
                       ? `<s>${r.cost}</s> ${priceOfSkin(s)}`
                       : `${r.cost}`;
@@ -9574,7 +9577,9 @@ function renderSkinDetail() {
           ? "TURN THE MASTER CODE ON AND EQUIP"
           : "UNLOCK AND EQUIP"
         : realMoney
-        ? `BUY — ${formatAed(price)} AED`
+        ? IN_PLAY_APP
+          ? NOT_HERE
+          : `BUY — ${formatAed(price)} AED`
         : price < r.cost
           ? `BUY — ${price} COINS (WAS ${r.cost})`
           : `BUY — ${price} COINS`;
@@ -11171,6 +11176,14 @@ function renderShopButton() {
  * YET" — true, and it told nobody what to do about it, including the person
  * who has to do it.
  */
+/*
+ * A price in dirhams — or, inside the Play Store app, a plain "not in this
+ * version": Google Play allows only its own billing for anything bought in
+ * an app, so that version shows no money prices and sells nothing for money.
+ */
+const NOT_HERE = "NOT IN THIS VERSION";
+const aedPrice = (n) => (IN_PLAY_APP ? NOT_HERE : `${formatAed(n)} AED`);
+
 async function tryBuy(item, label, extra) {
   const why = payBlockedBecause();
   if (why) {
@@ -11238,7 +11251,7 @@ function renderStarter() {
             ? `<span class="p own">OWNED</span>`
             : locked
               ? `<span class="p">needs Carry ${t.slots - 1}</span>`
-              : `<span class="p aed">${formatAed(slotPrice(t))} AED</span>`
+              : `<span class="p aed">${aedPrice(slotPrice(t))}</span>`
         }
       </button>`;
   }).join("");
@@ -11259,7 +11272,7 @@ function renderStarter() {
         : have
           ? `<span class="p own">OWNED</span>`
           : real
-            ? `<span class="p aed">${price} AED</span>`
+            ? `<span class="p aed">${IN_PLAY_APP ? NOT_HERE : `${price} AED`}</span>`
             : `<span class="p">${price} COINS</span>`;
       const only = STARTER_ONLY.has(w.id)
         ? `<span class="p only">STARTER ONLY</span>`
@@ -11281,9 +11294,13 @@ function renderStarter() {
       Pick the slot you want to fill, then choose a gun. The starter pistol is
       free and always yours; everything else is bought once and kept.
       <br />
-      Anything priced in AED — the money weapons below, the Arc series among them, and starting upgraded —
+      ${
+        IN_PLAY_APP
+          ? "The Play Store version has no purchases with money."
+          : `Anything priced in AED — the money weapons below, the Arc series among them, and starting upgraded —
       needs a payment provider and a server to verify it, which this build does
-      not have. Those prices are what they would cost.
+      not have. Those prices are what they would cost.`
+      }
     </p>
     <div class="st-grid">${gunsHtml}</div>
 
@@ -11295,7 +11312,7 @@ function renderStarter() {
     <div class="st-grid">${slotsHtml}</div>
 
     <button class="st-up ${up ? "on" : ""}" data-st="upgrade">
-      <span class="n">${up ? "STARTING UPGRADED" : `START UPGRADED — ${formatAed(upgradePrice())} AED`}</span>
+      <span class="n">${up ? "STARTING UPGRADED" : `START UPGRADED — ${aedPrice(upgradePrice())}`}</span>
       <span class="d">${
         up
           ? "Both guns come out of the ground already through the Upgrader — double damage, double ammo, less kick."
@@ -11409,7 +11426,7 @@ function renderShop() {
       vipHeld() ? ` (${vipHeld().name})` : ""
     }</div>
     <div class="pack-grid">
-      ${TOKEN_PACKS.map((p) => {
+      ${TOKEN_PACKS.filter((p) => !IN_PLAY_APP || p.coins).map((p) => {
         const price = priceOf(p);
         const cut = p.aed !== price;
         // the coin price is discounted too, and this is the only pack that has one
@@ -11425,7 +11442,7 @@ function renderShop() {
                 : ""
             }
             ${
-              p.aed
+              p.aed && !IN_PLAY_APP
                 ? `<span class="p">${cut ? `<span class="was">${formatAed(p.aed)} AED</span> ` : ""}${formatAed(price)} AED</span>`
                 : ""
             }
@@ -11433,9 +11450,9 @@ function renderShop() {
       }).join("")}
     </div>
 
-    <div class="panel-label">COINS — ${COINS_PER_AED} to the dirham, more the bigger you go</div>
+    ${IN_PLAY_APP ? "" : `<div class="panel-label">COINS — ${COINS_PER_AED} to the dirham, more the bigger you go</div>`}
     <div class="pack-grid">
-      ${COIN_PACKS.map((p) => {
+      ${COIN_PACKS.filter(() => !IN_PLAY_APP).map((p) => {
         const price = coinPackPrice(p);
         const cut = price !== p.aed;
         return `
@@ -11470,7 +11487,9 @@ function renderShop() {
                 ? "OWNED"
                 : locked
                   ? `needs ${needs.name}`
-                  : `${cut ? `<span class="was">${formatAed(t.aed)} AED</span> ` : ""}${formatAed(price)} AED`
+                  : IN_PLAY_APP
+                    ? NOT_HERE
+                    : `${cut ? `<span class="was">${formatAed(t.aed)} AED</span> ` : ""}${formatAed(price)} AED`
             }</span>
           </button>`;
       }).join("")}
@@ -11615,6 +11634,15 @@ function syncCodeTokens() {
 syncCodeTokens();
 // say so on the main screen while everything is free (src/free.js)
 $("free-ribbon").classList.toggle("hidden", !FREE_FOR_EVERYONE);
+
+/*
+ * The service worker (public/sw.js) makes the game installable — on a phone,
+ * and as the Play Store app — and lets it open offline once played. Only in
+ * the built game: under the dev server it would cache files mid-edit.
+ */
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
 
 renderShopButton();
 renderStarterButton();
