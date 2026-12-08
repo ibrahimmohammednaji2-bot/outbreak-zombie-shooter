@@ -1237,21 +1237,30 @@ else {
   if (!/TOKEN/i.test(code.message)) note("the code says nothing about the tokens it grants");
 }
 
-step("the daily reward rolls, and the jackpot is rare")
-const daily = await page.evaluate(() => {
-  const p = window.__probe;
-  const seen = {};
-  for (let i = 0; i < 20000; i++) {
-    const t = p.rollDaily();
-    seen[t.coins] = (seen[t.coins] ?? 0) + 1;
-  }
-  return seen;
-});
-const jackpotRate = (daily[100] ?? 0) / 20000;
-step(`  ${Object.entries(daily).map(([c, n]) => `${c}:${n}`).join(" ")}`);
-for (const tier of [10, 25, 50, 100]) if (!daily[tier]) note(`the ${tier} coin tier never came up`);
-if (jackpotRate > 0.02 || jackpotRate < 0.002)
-  note(`the jackpot came up ${(jackpotRate * 100).toFixed(2)}% of the time, not about 1%`);
+/*
+ * The daily roll went when the coin road replaced it (1eb4500); this step
+ * stayed behind and stopped the whole test there. It runs again if a roll
+ * ever comes back.
+ */
+const hasRoll = await page.evaluate(() => typeof window.__probe.rollDaily === "function");
+if (!hasRoll) step("the daily reward roll is gone (the coin road replaced it) — skipped");
+else {
+  step("the daily reward rolls, and the jackpot is rare");
+  const daily = await page.evaluate(() => {
+    const p = window.__probe;
+    const seen = {};
+    for (let i = 0; i < 20000; i++) {
+      const t = p.rollDaily();
+      seen[t.coins] = (seen[t.coins] ?? 0) + 1;
+    }
+    return seen;
+  });
+  const jackpotRate = (daily[100] ?? 0) / 20000;
+  step(`  ${Object.entries(daily).map(([c, n]) => `${c}:${n}`).join(" ")}`);
+  for (const tier of [10, 25, 50, 100]) if (!daily[tier]) note(`the ${tier} coin tier never came up`);
+  if (jackpotRate > 0.02 || jackpotRate < 0.002)
+    note(`the jackpot came up ${(jackpotRate * 100).toFixed(2)}% of the time, not about 1%`);
+}
 
 /*
  * The day's offer. Percentage cuts must actually come off the price and must

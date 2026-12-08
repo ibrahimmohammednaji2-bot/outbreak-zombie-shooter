@@ -8,8 +8,32 @@ Run it:
 node server/server.js
 ```
 
-No `npm install` — it uses only Node's own `http`, `crypto` and `fetch`.
-Data lives in `server/data.json`.
+On a PC it needs nothing installed and keeps its data in `server/data.json`
+(or wherever `DATA_FILE` points). With `DATABASE_URL` set it keeps everything
+in that Postgres database instead, through the `pg` package (`npm install`).
+
+## Hosting it for free: Render + Neon
+
+This is what `render.yaml` in the repository root sets up, and what the world-wide
+accounts are meant to run on:
+
+1. **Neon** (neon.tech) — make a free project and copy its connection string,
+   `postgres://…?sslmode=require`. That database is where every account lives.
+2. **Render** (render.com) — New → Blueprint → this repository. When it asks
+   for `DATABASE_URL`, paste the Neon string. Apply.
+3. Put the address Render gives the service (`https://….onrender.com`) into the
+   GitHub repository's Settings → Secrets and variables → Actions → Variables
+   as `PAY_SERVER`, and publish the game again. Accounts are then online.
+
+Render's free plan has no disk that survives a restart, which is why nothing is
+kept on Render itself, and why the server refuses to make accounts there at all
+until `DATABASE_URL` is set. It also sleeps after fifteen minutes with nobody
+playing and takes up to a minute to wake; the game waits for it. Publishing a
+new version of the game does not redeploy the server — only a change to the
+server's own files does (`buildFilter` in `render.yaml`).
+
+The sections further down about a mounted disk and `DATA_FILE` are for a host
+with a real disk, and for taking payments.
 
 ## Why a server exists at all
 
@@ -27,8 +51,11 @@ is ever granted is the Stripe webhook, after Stripe confirms real money moved.
 
 | Method | Path | Does |
 | --- | --- | --- |
-| POST | `/api/signup` | Create an account. Returns a token. |
-| POST | `/api/login` | Sign in. Returns a token. |
+| POST | `/api/signup` | Create an account (409 if the name is taken anywhere). Returns a token and `rev`. |
+| POST | `/api/login` | Sign in (404 no such name, 401 wrong password, 429 too many). Returns a token, the progress and its `rev`. |
+| GET | `/api/progress` | The account's progress and its version `rev`. |
+| PUT | `/api/progress` | `{ progress, base }`: stored if `base` is the current `rev`, else 409 with the newer copy. |
+| DELETE | `/api/account` | Delete the account, its progress and its sessions. |
 | GET | `/api/save` | Read this account's progress and entitlements. |
 | PUT | `/api/save` | Write progress. Entitlements in the body are discarded. |
 | POST | `/api/checkout` | Start a Stripe payment. Returns a checkout URL. |

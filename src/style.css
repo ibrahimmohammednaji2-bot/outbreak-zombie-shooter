@@ -1429,6 +1429,30 @@ body.touch #prompt { bottom: 136px; }
 
 #account-box { top: 92px; }
 
+/*
+ * The account box, the shop and the free notice, stacked. They were placed at
+ * three fixed heights, and a signed-in box with its DELETE ACCOUNT button
+ * grew past the shop's — which, coming later in the page, painted over it
+ * and took the taps meant for the delete.
+ */
+#lobby-left {
+  position: absolute;
+  top: 92px;
+  left: 30px;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#lobby-left > #account-box,
+#lobby-left > #shop-btn,
+#lobby-left > #free-ribbon {
+  position: static;
+  top: auto;
+  left: auto;
+  width: auto;
+}
+
 /* which device and which language: small, in the free bottom-left corner.
    Unstyled, the two buttons took the full-size button padding and sat
    jammed in the top corner over the title */
@@ -1455,6 +1479,20 @@ html[lang="ar"] #device-line { direction: rtl; }
 
 /* the key list is for a keyboard; on a tablet it only covers the screen */
 body.touch #lobby-title small { display: none; }
+
+/* deleting a world-wide account, under the account box's sign-out */
+.acct-del {
+  margin-top: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 10px;
+  letter-spacing: 2px;
+  border-color: rgba(255, 90, 90, 0.45);
+  color: rgba(255, 140, 140, 0.85);
+  background: transparent;
+}
+.acct-del:hover { background: rgba(255, 90, 90, 0.15); color: #ffb0b0; }
+.acct-del.armed { border-color: #ff5a5a; color: #fff; background: rgba(255, 60, 60, 0.35); }
 
 /* the free-for-all notice, under the shop button */
 #free-ribbon {

@@ -289,12 +289,12 @@ const HEROES = [
   },
   {
     hero: "tiny", costume: "tiny", look: { glove: null }, name: "Tiny Genius", skin: 0x3aa356, primary: 0x2c8a46, secondary: 0x1c5a2c, accent: 0xe0352b, gear: [],
-    ability: { name: "Growth Potion", z: true, text: "You are tiny, so you move slower. Z drinks a potion that makes you huge for 30 seconds: faster, twice the damage and half the damage taken. Once a round." },
+    ability: { name: "Random Machine", z: true, text: "Z pulls out a random machine, one of five: a Laser Turret that zaps the nearest zombies for 15 seconds, an Ice Box that freezes every zombie near you for 8 seconds, a Zombie Magnet you throw that pulls the whole horde onto itself and then blows up, a Rocket Box that fires 8 homing rockets, or a Fix-It Station that gives you full health and ammo and halves the damage you take for 12 seconds. A new machine every 20 seconds." },
     power: fixedPower("Evil Plan", [["cloak", 0, 30], ["decoy", 0, 30], ["damage", 5, 30], ["shield", 0, 10]]),
   },
   {
     hero: "quad", costume: "quad", look: { glove: null, sleeve: 0 }, name: "Quad Brawler", skin: 0xc8352e, primary: 0x1d1d1d, secondary: 0x1d1d1d, accent: 0xffe14a, gear: [],
-    ability: { name: "Four Arms", z: false, text: "You hold two guns and fire both at once, use two knives at once, and do 50% more damage to everything." },
+    ability: { name: "Four Arms", z: false, text: "You hold two guns and left click fires both at once, right click aims, you use two knives at once, and do 50% more damage to everything." },
     power: fixedPower("Ground Pound", [["blast", 8000, 0], ["armour", 0.9, 30], ["damage", 4, 30], ["frenzy", 2, 30]]),
   },
   {
@@ -314,7 +314,7 @@ const HEROES = [
   },
   {
     hero: "claw", costume: "claw", look: { glove: null, sleeve: 0 }, name: "Claw Tiger", skin: 0xf08c2c, primary: 0xf6f6f6, secondary: 0x2a2a2a, accent: 0x2a2a2a, gear: [],
-    ability: { name: "Claws", z: false, text: "Your knife is a claw that kills any zombie in one hit, until wave 50." },
+    ability: { name: "Claws", z: false, text: "Your knife is a claw that does 50 times the damage of a normal knife: one hit kills any zombie up to wave 50." },
     power: fixedPower("Rampage", [["vamp", 150, 30], ["damage", 5, 30], ["sprint", 2.5, 30], ["armour", 0.8, 30]]),
   },
 ];

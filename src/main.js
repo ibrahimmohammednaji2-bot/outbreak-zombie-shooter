@@ -93,6 +93,12 @@ import {
   setPassword,
   checkPassword,
   MIN_PASSWORD,
+  collectProgress,
+  applyProgress,
+  backupProfile,
+  syncState,
+  setSyncState,
+  playedIn,
 } from "./account.js";
 import {
   shop,
@@ -185,6 +191,17 @@ import {
   returnedFromCheckout,
   connectAccount,
   claimPurchases,
+  accountsOnline,
+  onlineLogin,
+  onlineSignup,
+  pushProgress,
+  deleteOnlineAccount,
+  setToken,
+  token,
+  payReady,
+  pullProgress,
+  cleanName,
+  onlineNameProblem,
 } from "./pay.js";
 import { applyPurchases } from "./purchases.js";
 import "./style.css";
@@ -5876,6 +5893,11 @@ const game = {
   cooldown: 0,
   reloadTimer: 0,
   recoil: 0,
+  // the aim thrown up by recoil: still on its way in, and already in the view
+  aimKick: 0,
+  aimKickYaw: 0,
+  aimHeld: 0,
+  aimHeldYaw: 0,
   triggerHeld: false,
   firedThisPress: false,
   queued: 0,
@@ -6304,25 +6326,98 @@ function windBlast(w) {
 const WIND_LIFT_CEILING = 12;
 
 /*
- * One pull of the trigger. Quad Brawler holds a gun in each hand: the left
- * button fires the left one and the right button the right, a round each.
- * Both at once — both buttons, a tablet's one trigger, Auto Shoot — is one
- * round out of the magazine and two shots out of the guns.
+ * One pull of the trigger. Quad Brawler holds a gun in each hand and the one
+ * trigger fires both — one round out of the magazine, two shots out of the
+ * guns. The right button is the sights, as it is for everyone else.
  */
 function shootOnce(w) {
   if (!isHero("quad")) return shootOne(w, false);
-  const hands = game.hands ?? "both";
-  if (hands === "right") shootOne(w, false);
-  else if (hands === "left") shootOne(w, true);
-  else {
-    shootOne(w, false);
-    shootOne(w, true, true);
-  }
+  shootOne(w, false);
+  shootOne(w, true, true);
 }
 
 const _leftHand = new THREE.Vector3();
 /** Where the left-hand gun is, from the eye: half a metre to your left. */
 const leftHand = () => _leftHand.set(-0.45, 0, 0).applyQuaternion(camera.quaternion);
+
+/*
+ * Recoil you feel, not just see. Every gun's `recoil` used to move only the
+ * model in your hands, and it wore off at a flat rate that took a pistol's
+ * kick away inside one frame — so the view never moved and nothing kicked.
+ *
+ * Now each shot throws the aim up, and a little to one side or the other, by
+ * an amount from the gun's own number: a pistol by about two degrees, the
+ * heaviest guns by ten. It arrives in a few hundredths of a second
+ * and then eases back, so holding the trigger climbs and letting go settles
+ * you near where you were. Down the sights it is gentler, and the steady
+ * power takes it away along with the spread.
+ *
+ * The shot itself goes where you were aiming — the kick comes after it, so
+ * it moves the NEXT shot, the way it does with a real gun.
+ */
+const AIM_KICK = 0.6; // radians of climb per unit of a gun's recoil
+const AIM_IN = 40; // how fast the kick arrives
+const AIM_BACK = 6.5; // how fast it eases back down
+const _kickEuler = new THREE.Euler(0, 0, 0, "YXZ");
+
+function kickAim(w) {
+  if (powerActive("steady") || !w.recoil) return;
+  const up = w.recoil * AIM_KICK * (aiming() ? 0.6 : 1);
+  game.aimKick += up;
+  game.aimKickYaw += (Math.random() - 0.5) * up * 0.7;
+}
+
+/**
+ * Turn the aim by this much — through whichever of the two ways of looking is
+ * in use — and say how much pitch actually got through. At the top or bottom
+ * of the view some of a kick has nowhere to go.
+ */
+function turnAim(dPitch, dYaw) {
+  if (touchMode) {
+    // the tablet keeps its own pitch and yaw, and movePlayer copies them on
+    const was = pitch;
+    pitch = THREE.MathUtils.clamp(pitch + dPitch, -1.5, 1.5);
+    yaw += dYaw;
+    return pitch - was;
+  }
+  /*
+   * The mouse's controls read the camera back every move, so turning it here
+   * is what they continue from — inside their own limits, straight up and
+   * straight down, so a shot fired looking down at your feet does not snap
+   * the view a few degrees up.
+   */
+  _kickEuler.setFromQuaternion(camera.quaternion, "YXZ");
+  const was = _kickEuler.x;
+  const lo = Math.PI / 2 - controls.maxPolarAngle;
+  const hi = Math.PI / 2 - controls.minPolarAngle;
+  // already past a limit (only rounding): leave it, never pull it back in
+  _kickEuler.x = THREE.MathUtils.clamp(was + dPitch, Math.min(lo, was), Math.max(hi, was));
+  _kickEuler.y += dYaw;
+  camera.quaternion.setFromEuler(_kickEuler);
+  return _kickEuler.x - was;
+}
+
+/** Once a frame: let the kick in, then let it back out. */
+function settleAimKick(dt) {
+  const take = 1 - Math.exp(-dt * AIM_IN);
+  const inP = game.aimKick * take;
+  const inY = game.aimKickYaw * take;
+  game.aimKick -= inP;
+  game.aimKickYaw -= inY;
+  game.aimHeld += inP;
+  game.aimHeldYaw += inY;
+  const back = 1 - Math.exp(-dt * AIM_BACK);
+  const outP = game.aimHeld * back;
+  const outY = game.aimHeldYaw * back;
+  game.aimHeld -= outP;
+  game.aimHeldYaw -= outY;
+  const want = inP - outP;
+  if (Math.abs(want) + Math.abs(inY - outY) > 1e-6) {
+    // what the edge of the view swallowed never happened, so it is not given back either
+    const got = turnAim(want, inY - outY);
+    game.aimHeld -= want - got;
+  }
+}
 
 /** One shot: from the left-hand gun when `second`, and out of the magazine unless `free`. */
 function shootOne(w, second, free = false) {
@@ -6334,6 +6429,8 @@ function shootOne(w, second, free = false) {
   }
   // shouldering it steadies the gun as well as narrowing the cone
   game.recoil = powerActive("steady") ? 0 : w.recoil * (aiming() ? 0.55 : 1);
+  game.recoilShown = null; // claimed by whatever is drawn in hand next frame
+  kickAim(w);
   sfx.shot(w);
 
   if (w.wind) {
@@ -6908,6 +7005,7 @@ function swing(w) {
   // a knife on Q must not stop you shooting; a knife in hand still does
   if (curWeapon().melee) game.cooldown = w.rpm;
   game.recoil = w.recoil;
+  game.recoilShown = null;
   /*
    * Running gets the thrust, anything else gets the cut. `isRunning` is the
    * same flag the movement code reads, so what you see is what your feet are
@@ -7262,8 +7360,9 @@ const ROLL_REACH = 2.2; // Cannonball: how close counts as rolled into
 const hero = {
   rays: 0, // Money Crab: money rays left this round
   raysMax: 0,
-  potionUsed: false, // Tiny Genius
-  giantUntil: 0,
+  machineReadyAt: 0, // Tiny Genius: when the next machine can come out
+  lastMachine: -1, // and which one came out last, so it is never the same twice running
+  fixUntil: 0, // the Fix-It Station's half damage
   rollUsed: false, // Cannonball
   rollUntil: 0,
   rollSound: 0,
@@ -7277,7 +7376,10 @@ const hero = {
   rollView: null, // the view to go back to when the roll ends
 };
 
-const giantActive = () => isHero("tiny") && game.time < hero.giantUntil;
+// Tiny Genius's machines on the ground, and the rockets the Rocket Box has in the air
+const machines = [];
+const machineRockets = [];
+
 const rollingActive = () => isHero("cannon") && game.time < hero.rollUntil;
 
 /** How much faster or slower than normal you move. Singing, not at all. */
@@ -7286,28 +7388,29 @@ function heroSpeed() {
   if (hero.singing && k === "squid") return 0;
   let m = 1;
   if (k === "blur") m *= 3;
-  if (k === "tiny") m *= giantActive() ? 1.5 : 0.7;
   if (rollingActive()) m *= 2.2;
   if (game.time < hero.hasteUntil) m *= 1.5;
   return m;
 }
 
-/** How much harder every hit you land is: Quad Brawler always, a giant Tiny Genius for 30s. */
-const heroDamage = () => (isHero("quad") ? 1.5 : 1) * (giantActive() ? 2 : 1);
+/** How much harder every hit you land is: Quad Brawler, always. */
+const heroDamage = () => (isHero("quad") ? 1.5 : 1);
 
-/** How much of a hit gets through. */
-const heroTaken = () => (isHero("sponge") ? 0.5 : 1) * (giantActive() ? 0.5 : 1);
+/** How much of a hit gets through: Squishy Sponge always, beside a Fix-It Station for its 12 seconds. */
+const heroTaken = () => (isHero("sponge") ? 0.5 : 1) * (isHero("tiny") && game.time < hero.fixUntil ? 0.5 : 1);
 
 /** Nothing gets through at all: rolling, or up in the air on a Rocket Rescue. */
 const heroUntouchable = () => rollingActive() || hero.flying;
 
-/** How tall you stand, against normal: Tiny Genius is half height, and huge on the potion. */
-const heroHeight = () => (isHero("tiny") ? (giantActive() ? 1.7 : 0.5) : 1);
-
-/** The knife: Claw Tiger's claw takes anything in one until wave 50; Quad Brawler cuts with two. */
+/*
+ * The knife. On its own it takes exactly N hits on wave N. Claw Tiger's claw
+ * hits fifty times as hard — one hit all the way to wave 50, and only two by
+ * wave 100, where it used to fall off a cliff to fifty-one hits at wave 51.
+ * Quad Brawler cuts with two.
+ */
+const CLAW_KNIFE = 50;
 function knifeDamage(z) {
-  if (isHero("claw") && game.wave < 50) return z.maxHp * 10;
-  return (z.maxHp / game.wave) * (isHero("quad") ? 2 : 1);
+  return (z.maxHp / game.wave) * (isHero("claw") ? CLAW_KNIFE : isHero("quad") ? 2 : 1);
 }
 
 function resetHero() {
@@ -7315,9 +7418,10 @@ function resetHero() {
   hero.rollView = null;
   if (rollBall) rollBall.visible = false;
   Object.assign(hero, {
-    rays: 0, raysMax: 0, potionUsed: false, giantUntil: 0, rollUsed: false, rollUntil: 0,
+    rays: 0, raysMax: 0, machineReadyAt: 0, lastMachine: -1, fixUntil: 0, rollUsed: false, rollUntil: 0,
     saveUsed: false, flying: false, singing: false, hasteUntil: 0, zAt: -1,
   });
+  clearMachines();
   dismissFriends(true);
   for (const n of notes.splice(0)) {
     scene.remove(n.s);
@@ -7329,7 +7433,6 @@ function resetHero() {
 function heroNewRound(count) {
   hero.raysMax = Math.max(1, Math.ceil(count * 0.33));
   hero.rays = hero.raysMax;
-  hero.potionUsed = false;
   hero.rollUsed = false;
   hero.saveUsed = false;
 }
@@ -7361,12 +7464,9 @@ function heroZ() {
     // he plants his feet to sing: no walking, no jumping, until Z again
     toast(hero.singing ? "SINGING — YOU CANNOT MOVE" : "STOPPED SINGING");
   } else if (k === "tiny") {
-    if (hero.potionUsed) return refuse("POTION ALREADY USED THIS ROUND");
-    hero.potionUsed = true;
-    hero.giantUntil = game.time + 30;
-    sfx.hero("gulp");
-    banner("GROWTH POTION", 1600);
-    fx.explosion(new THREE.Vector3(player.pos.x, player.pos.y + 0.6, player.pos.z), 2.2, 0x6dff7a);
+    const wait = Math.ceil(hero.machineReadyAt - game.time);
+    if (wait > 0) return refuse(`NEXT MACHINE IN ${wait}s`);
+    pullMachine();
   } else if (k === "cannon") {
     if (hero.rollUsed) return refuse("ROLL ALREADY USED THIS ROUND");
     hero.rollUsed = true;
@@ -7692,6 +7792,409 @@ function rocketRescue() {
   fx.explosion(new THREE.Vector3(player.pos.x, player.pos.y + 0.2, player.pos.z), 2, 0xffa040);
 }
 
+/* ── Tiny Genius: the random machine ──
+ *
+ * Z reaches into nowhere and sets a machine down in front of him — one of
+ * five, picked at random, and never the same one twice running. Each is a
+ * small thing on the ground that does one job and then folds itself away:
+ *
+ *   Laser Turret    zaps the nearest zombie it can see, three times a second, for 15s
+ *   Ice Box         freezes every zombie within 18 m solid while it runs, 8s
+ *   Zombie Magnet   the whole horde walks to it instead of you, then it blows (8 m, deadly), 10s
+ *   Rocket Box      eight homing rockets, one at each of the nearest zombies
+ *   Fix-It Station  full health and full ammo now, then half damage and healing for 12s
+ *
+ * Everything is measured against what a plain walker can take on this wave,
+ * so a machine is as good on wave 40 as on wave 4. The next one is ready
+ * twenty seconds after the last came out.
+ */
+const MACHINE_COOLDOWN = 20;
+const ICE_REACH = 18;
+const MAGNET_BLAST = 8;
+const ROCKET_COUNT = 8;
+
+/** What a plain walker can take this wave. */
+const plainHp = () => ZOMBIE_TYPES.walker.hp * waveHealth(game.wave) * (game.diff?.health ?? 1);
+
+/** The enemies within reach of a spot, nearest first. */
+function enemiesNear(pos, reach) {
+  const out = [];
+  for (const z of zombies) {
+    if (z.friend || z.dying > 0 || z.rising > 0) continue;
+    const d = Math.hypot(z.group.position.x - pos.x, z.group.position.z - pos.z);
+    if (d <= reach && Math.abs((z.y ?? 0) - pos.y) < 6) out.push({ z, d });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+
+/* the parts every machine is made of */
+const mPart = (g, geo, mat, x, y, z) => {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  g.add(m);
+  return m;
+};
+const mGlow = (c, k = 2.2) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: k, roughness: 0.4 });
+const mMetal = () => new THREE.MeshStandardMaterial({ color: 0x3c424a, roughness: 0.42, metalness: 0.75 });
+const mDark = () => new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.6, metalness: 0.4 });
+
+/** The squat steel base they all stand on, banded in the machine's colour. */
+function machineBase(colour) {
+  const g = new THREE.Group();
+  mPart(g, new THREE.BoxGeometry(0.8, 0.34, 0.8), mMetal(), 0, 0.17, 0);
+  mPart(g, new THREE.BoxGeometry(0.83, 0.06, 0.83), mGlow(colour, 1.6), 0, 0.27, 0);
+  return g;
+}
+
+/** A flat ring on the ground, for a reach you should be able to see. */
+function machineRing(g, colour, radius) {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.93, 1, 64).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
+  );
+  ring.position.y = 0.05;
+  ring.scale.setScalar(radius);
+  ring.raycast = () => {};
+  g.add(ring);
+  return ring;
+}
+
+const MACHINES = [
+  {
+    id: "turret",
+    name: "Laser Turret",
+    colour: 0xff3b30,
+    life: 15,
+    build(g, m) {
+      mPart(g, new THREE.CylinderGeometry(0.08, 0.1, 0.5, 12), mMetal(), 0, 0.58, 0);
+      const head = new THREE.Group();
+      head.position.y = 0.92;
+      mPart(head, new THREE.BoxGeometry(0.42, 0.26, 0.36), mDark(), 0, 0, 0);
+      mPart(head, new THREE.CylinderGeometry(0.05, 0.05, 0.5, 10).rotateX(Math.PI / 2), mMetal(), 0, 0.02, 0.34);
+      m.tip = mPart(head, new THREE.SphereGeometry(0.065, 12, 8), mGlow(0xff3b30, 3), 0, 0.02, 0.6);
+      g.add(head);
+      m.head = head;
+      m.cd = 0.4;
+    },
+    update(m, dt) {
+      m.cd -= dt;
+      if (m.cd > 0) return;
+      const at = m.group.position;
+      const from = m.tip.getWorldPosition(new THREE.Vector3());
+      // the nearest one it can actually see
+      for (const { z, d } of enemiesNear(at, 30)) {
+        const to = new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1.2, z.group.position.z);
+        const dir = to.clone().sub(from);
+        const len = dir.length();
+        raycaster.set(from, dir.normalize());
+        raycaster.far = len;
+        const blocked = raycaster.intersectObjects(blockers, false).length > 0;
+        raycaster.far = 180;
+        if (blocked && d > 2) continue;
+        m.head.rotation.y = Math.atan2(to.x - at.x, to.z - at.z);
+        beam(from, to, 0xff3b30, 0.05);
+        sfx.hero("zap");
+        spatter(to, dir, 3);
+        hurtQuietly(z, plainHp() * 0.45);
+        m.cd = 0.32;
+        return;
+      }
+      m.cd = 0.2; // nothing in sight: look again shortly
+    },
+  },
+  {
+    id: "ice",
+    name: "Ice Box",
+    colour: 0x7fdcff,
+    life: 8,
+    build(g, m) {
+      mPart(
+        g,
+        new THREE.BoxGeometry(0.62, 0.62, 0.62),
+        new THREE.MeshStandardMaterial({ color: 0xbfeeff, emissive: 0x4fb8ff, emissiveIntensity: 0.7, roughness: 0.15, transparent: true, opacity: 0.82 }),
+        0, 0.66, 0,
+      );
+      m.crystal = mPart(g, new THREE.OctahedronGeometry(0.15), mGlow(0x9fe8ff, 2.6), 0, 1.16, 0);
+      m.ring = machineRing(g, 0x7fdcff, 0.1);
+      sfx.hero("freeze");
+    },
+    update(m) {
+      m.crystal.rotation.y += 0.05;
+      // the cold rolls out to its edge in half a second and holds there
+      const reach = Math.min(1, m.t / 0.5) * ICE_REACH;
+      m.ring.scale.setScalar(Math.max(0.1, reach));
+      m.ring.material.opacity = 0.35 + 0.15 * Math.sin(m.t * 5);
+      // and anything inside it is iced until the box goes, newcomers too
+      for (const { z } of enemiesNear(m.group.position, reach)) z.frozenUntil = Math.max(z.frozenUntil ?? 0, m.endAt);
+    },
+  },
+  {
+    id: "magnet",
+    name: "Zombie Magnet",
+    colour: 0xff4d4d,
+    life: 10,
+    // thrown out ahead, not set at his feet: the whole point is that they crowd round it and not him
+    reach: 9,
+    build(g, m) {
+      const u = mPart(g, new THREE.TorusGeometry(0.3, 0.09, 10, 24, Math.PI), new THREE.MeshStandardMaterial({ color: 0xd8242b, roughness: 0.35, metalness: 0.3 }), 0, 0.92, 0);
+      u.rotation.z = Math.PI; // a U, open at the top
+      for (const s of [-1, 1]) mPart(g, new THREE.CylinderGeometry(0.09, 0.09, 0.2, 12), mMetal(), 0.3 * s, 1.02, 0);
+      m.lamp = mPart(g, new THREE.SphereGeometry(0.07, 12, 8), mGlow(0xff2a2a, 3), 0, 0.42, 0.4);
+      m.ring = machineRing(g, 0xff4d4d, MAGNET_BLAST);
+      m.beepAt = 0;
+    },
+    update(m) {
+      // the horde comes for this instead of you
+      lure.x = m.group.position.x;
+      lure.z = m.group.position.z;
+      lure.until = Math.max(lure.until, m.endAt);
+      m.ownLure = true;
+      // beeping faster and faster as it gets ready to go off
+      const left = m.endAt - game.time;
+      if (game.time >= m.beepAt) {
+        m.beepAt = game.time + Math.max(0.12, Math.min(0.8, left * 0.09));
+        sfx.hero("beep");
+        m.lamp.visible = true;
+      } else if (game.time > m.beepAt - 0.06) m.lamp.visible = false;
+      m.ring.material.opacity = 0.3 + 0.3 * Math.abs(Math.sin(m.t * (2 + (10 - left) * 0.8)));
+    },
+    end(m) {
+      if (m.ownLure && lure.until <= m.endAt + 0.01) lure.until = 0;
+      // everything it pulled in is right on top of it: nothing in the blast gets up
+      explode(new THREE.Vector3(m.group.position.x, m.group.position.y + 0.6, m.group.position.z), MAGNET_BLAST, 0, Infinity, 0xff5a3a);
+      banner("BOOM", 900);
+    },
+  },
+  {
+    id: "rockets",
+    name: "Rocket Box",
+    colour: 0xffa63a,
+    life: 4,
+    build(g, m) {
+      const rack = new THREE.Group();
+      rack.position.y = 0.55;
+      rack.rotation.x = -0.35;
+      mPart(rack, new THREE.BoxGeometry(0.7, 0.3, 0.6), mDark(), 0, 0, 0);
+      m.noses = [];
+      for (let i = 0; i < ROCKET_COUNT; i++) {
+        const x = -0.24 + (i % 4) * 0.16;
+        const z = i < 4 ? -0.12 : 0.12;
+        mPart(rack, new THREE.CylinderGeometry(0.065, 0.065, 0.12, 10), mMetal(), x, 0.2, z);
+        m.noses.push(mPart(rack, new THREE.SphereGeometry(0.05, 10, 8), mGlow(0xffa63a, 2.4), x, 0.27, z));
+      }
+      g.add(rack);
+      m.fired = 0;
+      m.nextAt = game.time + 0.45;
+    },
+    update(m) {
+      if (m.fired >= ROCKET_COUNT || game.time < m.nextAt) return;
+      m.nextAt = game.time + 0.28;
+      const nose = m.noses[m.fired];
+      const from = nose.getWorldPosition(new THREE.Vector3());
+      nose.visible = false;
+      // one rocket to each of the nearest, round again if there are fewer than eight
+      const near = enemiesNear(m.group.position, 45);
+      const target = near.length ? near[m.fired % near.length].z : null;
+      m.fired++;
+      // with nothing to hunt they fly the way the box faces, which is away from him
+      launchMachineRocket(from, target, m.group.rotation.y + Math.PI);
+    },
+  },
+  {
+    id: "fixit",
+    name: "Fix-It Station",
+    colour: 0x4dff88,
+    life: 12,
+    build(g, m) {
+      mPart(g, new THREE.CylinderGeometry(0.06, 0.07, 0.9, 10), mMetal(), 0, 0.78, 0);
+      const cross = new THREE.Group();
+      cross.position.y = 1.36;
+      const green = mGlow(0x4dff88, 2.6);
+      mPart(cross, new THREE.BoxGeometry(0.38, 0.12, 0.08), green, 0, 0, 0);
+      mPart(cross, new THREE.BoxGeometry(0.12, 0.38, 0.08), green, 0, 0, 0);
+      g.add(cross);
+      m.cross = cross;
+      m.ring = machineRing(g, 0x4dff88, 1.4);
+      // the fix is the moment it lands: everything topped up
+      player.hp = player.maxHp;
+      for (const s of game.slots) {
+        const w = weaponFor(s);
+        if (w.melee || w.infinite) continue;
+        s.mag = w.mag;
+        s.reserve = Math.max(s.reserve, w.reserve);
+      }
+      hero.fixUntil = game.time + 12;
+      sfx.hero("heal");
+      syncHud();
+    },
+    update(m, dt) {
+      m.cross.rotation.y += dt * 2.5;
+      m.ring.scale.setScalar(1.4 + 0.25 * Math.sin(m.t * 4));
+      // and it keeps you mending while it stands
+      if (player.alive) player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.06 * dt);
+    },
+  },
+];
+
+/** Z: a machine comes out — any of the five but the one that came out last. */
+function pullMachine() {
+  let i = Math.floor(Math.random() * MACHINES.length);
+  if (i === hero.lastMachine) i = (i + 1 + Math.floor(Math.random() * (MACHINES.length - 1))) % MACHINES.length;
+  hero.lastMachine = i;
+  hero.machineReadyAt = game.time + MACHINE_COOLDOWN;
+  const def = MACHINES[i];
+
+  // set down on the ground in front of him — a couple of steps, or further for the
+  // magnet — and never through a wall or inside one
+  camera.getWorldDirection(camDir);
+  const flat = Math.hypot(camDir.x, camDir.z) || 1;
+  const ahead = new THREE.Vector3(camDir.x / flat, 0, camDir.z / flat);
+  let reach = def.reach ?? 1.8;
+  raycaster.set(new THREE.Vector3(player.pos.x, player.pos.y + 0.9, player.pos.z), ahead);
+  raycaster.far = reach + 0.8;
+  const wallHit = raycaster.intersectObjects(blockers, false)[0];
+  raycaster.far = 180;
+  if (wallHit) reach = Math.max(1.2, Math.min(reach, wallHit.distance - 0.8));
+  const want = new THREE.Vector3(player.pos.x + ahead.x * reach, player.pos.y, player.pos.z + ahead.z * reach);
+  const at = pushOutCopy(want, 0.45, player.pos.y);
+  at.y = groundHeightAt(at, 0.4, player.pos.y + 0.5);
+
+  const group = machineBase(def.colour);
+  group.position.copy(at);
+  group.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.PI; // facing him
+  group.scale.setScalar(0.01);
+  const m = { def, group, t: 0, endAt: game.time + def.life, ending: false, gone: 0 };
+  def.build(group, m);
+  // bullets, rays and the crosshair go straight through it
+  group.traverse((o) => {
+    if (o.isMesh) o.raycast = () => {};
+  });
+  scene.add(group);
+  machines.push(m);
+
+  sfx.hero("machine");
+  banner(def.name.toUpperCase(), 1300);
+  fx.explosion(new THREE.Vector3(at.x, at.y + 0.5, at.z), 1.2, def.colour);
+}
+
+function launchMachineRocket(from, target, facing) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.32, 8).rotateX(Math.PI / 2), mGlow(0xffa63a, 3));
+  mesh.position.copy(from);
+  mesh.raycast = () => {};
+  scene.add(mesh);
+  /*
+   * Out on a low arc toward its own zombie, a little apart from the others.
+   * Not straight up: they went up first once, and under a roof, a porch or
+   * a tree every one of them burst on the ceiling right over the box.
+   */
+  const dir = target
+    ? new THREE.Vector3(target.group.position.x - from.x, 0, target.group.position.z - from.z)
+    : new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing));
+  dir.normalize();
+  machineRockets.push({
+    mesh,
+    target,
+    vel: dir.multiplyScalar(13).add(new THREE.Vector3((Math.random() - 0.5) * 3, 3.2, (Math.random() - 0.5) * 3)),
+    life: 3.2,
+  });
+  sfx.hero("launch");
+}
+
+function machineRocketBoom(r) {
+  const at = r.mesh.position.clone();
+  // the one it was sent for does not get up; the ones beside it get the blast
+  if (r.target && !(r.target.dying > 0) && r.target.group.position.distanceTo(at) < 2.5) hurtQuietly(r.target, r.target.maxHp * 2);
+  explode(at, 3.2, plainHp() * 2.2, 0, 0xffa040);
+  scene.remove(r.mesh);
+  r.mesh.geometry.dispose();
+  r.mesh.material.dispose();
+}
+
+const _rocketWant = new THREE.Vector3();
+function updateMachineRockets(dt) {
+  for (let i = machineRockets.length - 1; i >= 0; i--) {
+    const r = machineRockets[i];
+    r.life -= dt;
+    const t = r.target;
+    if (t && !(t.dying > 0)) {
+      _rocketWant.set(t.group.position.x, (t.y ?? 0) + 1.1, t.group.position.z).sub(r.mesh.position);
+      const d = _rocketWant.length();
+      if (d < 0.8) {
+        machineRocketBoom(r);
+        machineRockets.splice(i, 1);
+        continue;
+      }
+      // homing, and harder once it is clear of the box
+      r.vel.lerp(_rocketWant.multiplyScalar(26 / d), 1 - Math.exp(-dt * (r.life < 3 ? 6 : 2.5)));
+    } else {
+      r.target = null; // its zombie went: carry on and burst where it ends up
+      r.vel.y -= 6 * dt;
+    }
+    // a wall in the way is where it bursts, the same test a rocket from a launcher makes
+    const step = r.vel.length() * dt;
+    raycaster.set(r.mesh.position, _rocketWant.copy(r.vel).normalize());
+    raycaster.far = step + 0.3;
+    const wall = raycaster.intersectObjects(blockers, false)[0];
+    raycaster.far = 180;
+    if (wall) r.mesh.position.copy(wall.point);
+    else r.mesh.position.addScaledVector(r.vel, dt);
+    r.mesh.lookAt(r.mesh.position.clone().add(r.vel));
+    if (wall || r.life <= 0 || r.mesh.position.y < groundHeightAt(r.mesh.position, 0.1, r.mesh.position.y + 0.3) + 0.05) {
+      machineRocketBoom(r);
+      machineRockets.splice(i, 1);
+    }
+  }
+}
+
+function disposeMachine(m) {
+  scene.remove(m.group);
+  m.group.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.dispose();
+    o.material.dispose();
+  });
+}
+
+function updateMachines(dt) {
+  updateMachineRockets(dt);
+  for (let i = machines.length - 1; i >= 0; i--) {
+    const m = machines[i];
+    m.t += dt;
+    if (!m.ending) {
+      // pops up out of nowhere, with a little overshoot
+      const k = Math.min(1, m.t / 0.28);
+      m.group.scale.setScalar(Math.max(0.01, k < 1 ? k * (1.25 - 0.25 * k) * 1.05 : 1));
+      m.def.update?.(m, dt);
+      if (game.time >= m.endAt) {
+        m.ending = true;
+        m.def.end?.(m);
+      }
+    } else {
+      // and folds itself away
+      m.gone += dt;
+      m.group.scale.setScalar(Math.max(0.01, 1 - m.gone / 0.3));
+      if (m.gone >= 0.3) {
+        disposeMachine(m);
+        machines.splice(i, 1);
+      }
+    }
+  }
+}
+
+/** Everything put away at once: a new game, a new skin, the lobby. */
+function clearMachines() {
+  for (const m of machines.splice(0)) {
+    if (m.ownLure) lure.until = 0;
+    disposeMachine(m);
+  }
+  for (const r of machineRockets.splice(0)) {
+    scene.remove(r.mesh);
+    r.mesh.geometry.dispose();
+    r.mesh.material.dispose();
+  }
+}
+
 /* ── every frame ── */
 
 function updateHero(dt) {
@@ -7717,6 +8220,7 @@ function updateHero(dt) {
   showSingRing(hero.singing);
   updateNotes(dt);
   updateBeams(dt);
+  updateMachines(dt);
 
   // Cannonball: anything rolled into is finished
   const rolling = rollingActive();
@@ -7843,9 +8347,10 @@ function updateHeroHud() {
     live = hero.singing;
     if (live) state = "SINGING";
   } else if (k === "tiny") {
-    live = giantActive();
-    state = live ? left(hero.giantUntil) : hero.potionUsed ? "USED" : "";
-    ready = !hero.potionUsed;
+    const out = machines.find((m) => !m.ending);
+    live = !!out;
+    ready = game.time >= hero.machineReadyAt;
+    state = out ? out.def.name.toUpperCase() : ready ? "READY" : left(hero.machineReadyAt);
   } else if (k === "cannon") {
     live = rollingActive();
     state = live ? left(hero.rollUntil) : hero.rollUsed ? "USED" : "";
@@ -7854,9 +8359,6 @@ function updateHeroHud() {
     live = hero.flying;
     state = hero.saveUsed ? "USED" : "READY";
     ready = !hero.saveUsed;
-  } else if (k === "claw" && game.wave >= 50) {
-    state = "WAVE 50 PASSED";
-    ready = false;
   } else if (k === "flame" && game.time < hero.hasteUntil) {
     live = true;
     state = left(hero.hasteUntil);
@@ -8049,7 +8551,7 @@ function movePlayer(dt) {
 
   // ease between standing and sitting rather than snapping
   // a Special OP skin may stand shorter or taller — or be a ball on the ground
-  const targetEye = rollingActive() ? 0.75 : (crouching ? CROUCH_EYE : EYE) * heroHeight();
+  const targetEye = rollingActive() ? 0.75 : crouching ? CROUCH_EYE : EYE;
   eyeHeight += (targetEye - eyeHeight) * Math.min(1, dt * 11);
 
   /*
@@ -8134,8 +8636,8 @@ function movePlayer(dt) {
     playerBody.position.set(player.pos.x, player.pos.y, player.pos.z);
     // face the way you are looking, flattened: the body does not tip forward
     playerBody.rotation.y = Math.atan2(camDir.x, camDir.z);
-    // as tall as the skin makes you, and head over heels while rolling
-    playerBody.scale.setScalar(heroHeight());
+    // head over heels while rolling
+    playerBody.scale.setScalar(1);
     playerBody.rotation.x = rollingActive() ? game.time * 9 : 0;
 
     // legs walk when you do, and the whole thing crouches when you crouch
@@ -8199,11 +8701,13 @@ function updateZombies(dt) {
   let stepsHeard = 0; // footfalls this frame: a crowd should not machine-gun them
   const friendsOut = zombies.some((z) => z.friend && !(z.dying > 0));
   // Cryo Burst stops them dead; Tar Field slows the whole horde.
-  const hordeK = powerActive("freeze") ? 0 : powerActive("slowfield") ? powerAmount("slowfield") : 1;
+  const hordeAll = powerActive("freeze") ? 0 : powerActive("slowfield") ? powerAmount("slowfield") : 1;
 
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i];
     const g = z.group;
+    // and Tiny Genius's Ice Box stops the ones it caught: no walking, no striking
+    const hordeK = (z.frozenUntil ?? 0) > game.time ? 0 : hordeAll;
 
     if (z.dying > 0) {
       z.dying += dt;
@@ -8561,7 +9065,7 @@ function updateZombies(dt) {
       const clearShot =
         dist < 60 &&
         !pathBlocked(g.position.x, g.position.z, toPlayer.x, toPlayer.z, z.y, z.radius, Math.min(dist, 60));
-      if (clearShot && z.shotCd <= 0 && !held) {
+      if (clearShot && z.shotCd <= 0 && !held && hordeK > 0) {
         z.shotCd = 3.2;
         z.reveal = 1.4; // half-invisible until it attacks
         tracer(
@@ -8680,7 +9184,8 @@ function updateZombies(dt) {
       z.persona,
       game.time,
     );
-    if (slowed && !held) z.rig.uniforms.uShock.value.setRGB(1, 0.42, 0.08).multiplyScalar(0.45);
+    if ((z.frozenUntil ?? 0) > game.time) z.rig.uniforms.uShock.value.setRGB(0.42, 0.78, 1).multiplyScalar(0.6); // iced over
+    else if (slowed && !held) z.rig.uniforms.uShock.value.setRGB(1, 0.42, 0.08).multiplyScalar(0.45);
     else z.rig.uniforms.uShock.value.setRGB(0.35, 0.75, 1).multiplyScalar(held ? 0.7 + Math.random() * 0.9 : 0);
 
     // hit flash
@@ -8784,7 +9289,10 @@ function animate() {
     // the coin road only counts time actually spent playing
     addPlayTime(dt);
 
-    if (player.alive) movePlayer(dt);
+    if (player.alive) {
+      settleAimKick(dt);
+      movePlayer(dt);
+    }
 
     updateZombies(dt);
 
@@ -8875,29 +9383,14 @@ function animate() {
 
     // Banked clicks first: a tap that starts and ends between two frames
     // used to be dropped entirely, which felt like the gun not firing.
-    // Quad Brawler on a mouse: the left button is the left gun and the right
-    // button the right one. On a tablet, or by Auto Shoot, both go together.
-    const twoTriggers = isHero("quad") && !touchMode;
     while (game.queued > 0 && game.cooldown <= 0 && game.reloadTimer <= 0) {
       game.queued--;
-      game.hands = twoTriggers ? "left" : "both";
-      fire();
-    }
-    while (twoTriggers && (game.queuedRight ?? 0) > 0 && game.cooldown <= 0 && game.reloadTimer <= 0) {
-      game.queuedRight--;
-      game.hands = "right";
       fire();
     }
     // Holding the trigger keeps firing on every weapon, not just the auto
     // ones. Nothing about moving, sprinting or reloading blocks this.
-    const wantLeft = game.triggerHeld || autoPull;
-    const wantRight = twoTriggers && game.triggerRight;
-    if ((wantLeft || wantRight) && game.cooldown <= 0 && game.reloadTimer <= 0) {
-      game.hands = !twoTriggers || autoPull || (wantLeft && wantRight) ? "both" : wantLeft ? "left" : "right";
-      fire();
-    }
+    if ((game.triggerHeld || autoPull) && game.cooldown <= 0 && game.reloadTimer <= 0) fire();
     game.queued = Math.min(game.queued, 2);
-    game.queuedRight = Math.min(game.queuedRight ?? 0, 2);
 
     // the rest of a burst fires itself
     if (game.burstLeft > 0) {
@@ -8979,8 +9472,17 @@ function animate() {
   aim.sens = (1 - ease * 0.5) * inputPrefs.sens; // and the player's own setting on top
   controls.pointerSpeed = aim.sens;
 
-  // viewmodel sway + recoil (runs even when paused so it settles)
-  game.recoil = Math.max(0, game.recoil - dt * 3.4);
+  /*
+   * viewmodel sway + recoil (runs even when paused so it settles). It fades
+   * rather than counting down: a flat 3.4 a second took a pistol's 0.055
+   * away in one frame, which is why the gun never seemed to kick.
+   */
+  game.recoil *= Math.exp(-dt * 13);
+  if (game.recoil < 1e-4) game.recoil = 0;
+  // the heavy guns still kick hardest, but a shotgun no longer flips the model on its back —
+  // and only the gun that fired kicks (see recoilShown, below)
+  const mine = game.recoilShown == null || game.recoilShown === curSlot().id;
+  const kickShown = !mine ? 0 : game.recoil < 0.09 ? game.recoil : 0.09 + (game.recoil - 0.09) * 0.35;
   const vm = viewmodels[curSlot().id];
   const vmm = vmodels[curSlot().id];
   // the hands do the reload now; the gun only dips a little while they do
@@ -9009,9 +9511,9 @@ function animate() {
   vm.position.set(
     0.26 * (1 - ease),
     (-0.24 - reloadDip + Math.sin(player.bob) * 0.008) * (1 - ease) - sightY * ease,
-    -0.5 + (adsZ + 0.5) * ease + game.recoil * (0.9 - ease * 0.5),
+    -0.5 + (adsZ + 0.5) * ease + kickShown * (0.9 - ease * 0.5),
   );
-  vm.rotation.set(game.recoil * 3.2 * (1 - ease * 0.6), game.reloadTimer > 0 ? 0.12 : 0, 0);
+  vm.rotation.set(kickShown * 2.6 * (1 - ease * 0.6), game.reloadTimer > 0 ? 0.12 : 0, 0);
 
   /*
    * The stab. Driven straight out, held an instant at full reach while the
@@ -9097,6 +9599,13 @@ function animate() {
   if (scoped) vm.visible = false;
   const shownId = (game.stab ?? 0) > 0 ? "knife" : curSlot().id;
   const shown = view.mode === 0 && !game.over && !scoped ? vmodels[shownId] : null;
+  /*
+   * A kick belongs to whatever was in your hands when it happened. Swap to
+   * another gun while it is still fading and the new one must not show it —
+   * it would rack its pump or throw its slide back for a shot it never fired.
+   */
+  if (game.recoil > 0 && game.recoilShown == null) game.recoilShown = shownId;
+  const kickHere = game.recoil > 0 && game.recoilShown === shownId;
   fpArms.group.visible = !!shown;
   if ((game.inspectT ?? -1) >= 0) {
     game.inspectT += dt / 2.6;
@@ -9111,7 +9620,7 @@ function animate() {
     fpArms,
     {
       reload: game.reloadTimer > 0 && game.reloadTotal > 0 ? 1 - game.reloadTimer / game.reloadTotal : -1,
-      fire: THREE.MathUtils.clamp(game.recoil / (curWeapon().recoil || 0.05), 0, 1),
+      fire: kickHere ? THREE.MathUtils.clamp(game.recoil / (curWeapon().recoil || 0.05), 0, 1) : 0,
       inspect: game.inspectT ?? -1,
       ads: ease,
       sprint: runK,
@@ -9295,18 +9804,8 @@ const heldButtons = new Set();
 
 function syncButtons() {
   game.triggerHeld = heldButtons.has(0);
-  /*
-   * Quad Brawler has a gun in each hand, so each button is a trigger: left
-   * is the left gun, right is the right gun. The right button cannot also be
-   * the sights, so with these four arms there are none.
-   */
-  if (isHero("quad")) {
-    game.triggerRight = heldButtons.has(2);
-    setAiming(false);
-  } else {
-    game.triggerRight = false;
-    setAiming(heldButtons.has(2));
-  }
+  // the left button fires (both guns, for Quad Brawler); the right button is the sights
+  setAiming(heldButtons.has(2));
 }
 
 function buttonDown(e) {
@@ -9315,7 +9814,6 @@ function buttonDown(e) {
   if (heldButtons.has(e.button)) return; // pointer and mouse both reported it
   heldButtons.add(e.button);
   if (e.button === 0) game.queued++; // bank it so the loop cannot miss a tap
-  if (e.button === 2 && isHero("quad")) game.queuedRight = (game.queuedRight ?? 0) + 1;
   syncButtons();
 }
 
@@ -9323,7 +9821,6 @@ function buttonUp(e) {
   if (touchMode || e.pointerType === "touch") return;
   if (!heldButtons.delete(e.button)) return;
   if (e.button === 0) game.queued = 0;
-  if (e.button === 2) game.queuedRight = 0;
   syncButtons();
 }
 
@@ -9345,7 +9842,6 @@ addEventListener("contextmenu", (e) => {
 const releaseAll = () => {
   heldButtons.clear();
   game.queued = 0;
-  game.queuedRight = 0;
   syncButtons();
 };
 
@@ -9888,14 +10384,45 @@ renderCodeBox();
 
 /* ── account ─────────────────────────────────────────────────── */
 
+/** Text from a player, made safe to put inside the page's HTML. */
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 function renderAccount() {
   const box = $("account-box");
   if (signedIn()) {
+    /*
+     * Online, the account is saved on the server and can be deleted from here
+     * — Google Play requires that of any app that makes accounts. Two taps,
+     * the first only arms it.
+     *
+     * Signed in to a profile that is NOT online while the server is there —
+     * one from before accounts went online, or one whose session ended — it
+     * says so, and offers the way to put that name online before somebody
+     * else in the world takes it.
+     */
+    const online = accountsOnline() && payReady();
+    const offlineHere = accountsOnline() && !payReady();
     box.innerHTML = `
       <label>SIGNED IN AS</label>
-      <div class="acct-name">${account.name}</div>
+      <div class="acct-name">${esc(account.name)}</div>
       <button class="acct-btn ghost" id="signout-btn">SIGN OUT</button>
-      <div class="acct-ok">Progress is saved to this profile on this device.</div>`;
+      <div class="${offlineHere ? "acct-warn" : "acct-ok"}">${
+        online
+          ? "Saved online: your progress follows you to any device."
+          : offlineHere
+            ? "Only saved on this device. Sign in online to keep this name and take it to any device."
+            : "Progress is saved to this profile on this device."
+      }</div>
+      ${offlineHere ? `<button class="acct-btn" id="online-btn">SIGN IN ONLINE</button>` : ""}
+      ${
+        online
+          ? deleting
+            ? `<button class="acct-del" id="acct-delete" disabled>DELETING…</button>`
+            : `<button class="acct-del ${deleteArmed ? "armed" : ""}" id="acct-delete">${
+                deleteArmed ? "TAP AGAIN TO DELETE FOR GOOD" : "DELETE ACCOUNT"
+              }</button>`
+          : ""
+      }`;
   } else {
     box.innerHTML = `
       <label>NOT SIGNED IN</label>
@@ -9912,6 +10439,11 @@ function renderAccount() {
  * declared below the thing that reads it.
  */
 let armedDelete = null;
+// the account box's own delete, armed by its first tap, and the timer that disarms it
+let deleteArmed = false;
+let deleteArmTimer = 0;
+// and true while the delete is with the server, which can take a minute to wake
+let deleting = false;
 
 /*
  * Remembered so the sign-in is offered once, not on every load.
@@ -9937,13 +10469,28 @@ function askDeviceIfPending() {
   askDevice();
 }
 
+/*
+ * A sign-in still waiting on the server when the panel is closed is dropped:
+ * the player chose to play as a guest, and being signed in a minute later —
+ * wallet swapped mid-wave, or an account made under a name they had already
+ * given up on — is the opposite of what they asked for.
+ */
+let signInGen = 0;
+let signInAbort = null;
+let signingIn = false;
+
 /** Close the sign-in, whichever way it was finished, and move on. */
 function closeSignIn() {
   $("signin").classList.add("hidden");
+  signInGen++;
+  signInAbort?.abort();
+  signInAbort = null;
+  signingIn = false;
   askDeviceIfPending();
 }
 
-function openSignIn() {
+function openSignIn(prefill = "") {
+  if (typeof prefill !== "string") prefill = "";
   /*
    * Each saved address, with its own delete. Deleting asks first — it throws
    * away a save that cannot be got back, and a stray tap next to the name you
@@ -9957,8 +10504,8 @@ function openSignIn() {
       list
         .map(
           (n) => `<span class="profile-row">
-            <button class="profile-chip" data-profile="${n}">${n}</button>
-            <button class="profile-del ${armedDelete === n ? "armed" : ""}" data-del="${n}"
+            <button class="profile-chip" data-profile="${esc(n)}">${esc(n)}</button>
+            <button class="profile-del ${armedDelete === n ? "armed" : ""}" data-del="${esc(n)}"
                     title="Delete this profile and its save">${
                       armedDelete === n ? "DELETE?" : "✕"
                     }</button>
@@ -9973,10 +10520,23 @@ function openSignIn() {
    * game is a static page. A sign-in button that implies otherwise is worse
    * than no button.
    */
-  $("signin-note").textContent =
-    "However you sign in, your progress is saved in this browser — there is no " +
-    "server behind the game yet, so it will not follow you to another device.";
-  $("name-input").value = "";
+  /*
+   * Online, an account is the world's: one name, one player, on every device.
+   * Offline (no server set), it is a save slot in this browser, and says so.
+   */
+  const online = accountsOnline();
+  $("signin-note").textContent = online
+    ? signingIn
+      ? "Still checking the account… (if nobody has played for a while, the server takes up to a minute to wake)"
+      : "Accounts are kept online: a name belongs to one player in the whole world, and your progress follows you to any device. A new name makes a new account; a password needs at least 6 characters."
+    : "However you sign in, your progress is saved in this browser — there is no " +
+      "server behind the game yet, so it will not follow you to another device.";
+  $("name-input").type = online ? "text" : "email";
+  $("name-input").placeholder = online ? "username" : "you@example.com";
+  $("name-input").autocomplete = online ? "username" : "email";
+  const or = document.querySelector("#signin .sso-or span");
+  if (or) or.textContent = online ? "or use a username" : "or use an email";
+  $("name-input").value = prefill;
   $("pass-input").value = "";
 
   // a provider that has not been set up says so on the button itself
@@ -9989,7 +10549,7 @@ function openSignIn() {
   }
 
   $("signin").classList.remove("hidden");
-  $("name-input").focus();
+  $(prefill ? "pass-input" : "name-input").focus();
 }
 
 /** One place to finish a sign-in, whichever of the three got us here. */
@@ -10030,9 +10590,11 @@ async function emailSignIn(rawEmail, rawPass) {
 
   if (!email) {
     sfx.dryFire();
-    note.textContent = "Type an email address, or use Google or Apple.";
+    note.textContent = accountsOnline() ? "Type a username." : "Type an email address, or use Google or Apple.";
     return;
   }
+  // with the server there, the account is the world's and the server decides
+  if (accountsOnline()) return onlineSignIn(email, pass);
 
   const known = profileExists(email) || hasPassword(email);
 
@@ -10071,6 +10633,293 @@ async function emailSignIn(rawEmail, rawPass) {
   doSignIn(email);
   void linkServer(email, pass);
 }
+
+/*
+ * Signing in to the world-wide account.
+ *
+ * The server is asked first and its answer is final: a name that exists is
+ * opened only with its password, a name that does not is made — carrying up
+ * whatever this device has, a guest's run or an old profile kept here under
+ * the same name, if that profile is the typer's own — and a name someone else
+ * already holds is refused. On a new device the account's progress comes down
+ * and is laid in before signing in, so the game loads it exactly as if it had
+ * always been here.
+ */
+async function onlineSignIn(rawName, pass) {
+  const note = $("signin-note");
+  const name = cleanName(rawName);
+  if (signingIn) {
+    note.textContent = "Still checking the account… (if nobody has played for a while, the server takes up to a minute to wake)";
+    return;
+  }
+  /*
+   * Signed in to a profile that is only on this device, and pressing SIGN IN
+   * ONLINE: that profile is the one being taken online, whatever name it
+   * goes under. Being signed in to it here is proof enough that it is yours —
+   * which matters for an old profile whose password is shorter than the six
+   * characters an online one needs.
+   */
+  const fromHere = signedIn() && !payReady() ? account.name : null;
+  const proven = (n) => fromHere !== null && fromHere.toLowerCase() === n.toLowerCase();
+  const ownsLocal = async (n) => profileExists(n) && (proven(n) || !hasPassword(n) || (await checkPassword(n, pass)));
+
+  /*
+   * A name the online accounts will not take — two old profiles' worth: one
+   * letter long, or with a character the world rules leave out. A profile of
+   * that name on this device still opens, here only.
+   */
+  const badName = onlineNameProblem(name);
+  if (badName) {
+    const raw = String(rawName ?? "").trim();
+    if (raw && (await ownsLocal(raw))) return openHereOnly(raw);
+    sfx.dryFire();
+    note.textContent = badName;
+    return;
+  }
+  if (pass.length < 6) {
+    if (profileExists(name) && !proven(name) && hasPassword(name) && (await checkPassword(name, pass))) return openHereOnly(name);
+    sfx.dryFire();
+    note.textContent = "Type a password of at least 6 characters.";
+    return;
+  }
+
+  const gen = ++signInGen;
+  const ctl = new AbortController();
+  signInAbort = ctl;
+  signingIn = true;
+  const stillWanted = () => gen === signInGen;
+  note.textContent = "Checking the account… (if nobody has played for a while, the server takes up to a minute to wake)";
+  try {
+    const r = await onlineLogin(name, pass, ctl.signal);
+    if (!stillWanted()) return;
+    if (r.ok) return finishOnline(r, false);
+
+    if (r.why === "missing") {
+      /*
+       * A new name, and what goes up with it: the profile being taken online
+       * (above), or else a profile kept here under this name — but that one
+       * only for its owner. One locked with a password here is only carried
+       * by someone who knows that password; otherwise anybody at a shared
+       * iPad could make the name theirs, the save included.
+       */
+      const carryFrom = fromHere ?? name;
+      if (carryFrom === name && hasPassword(name) && !proven(name) && !(await checkPassword(name, pass))) {
+        if (!stillWanted()) return;
+        sfx.dryFire();
+        note.textContent = "This device has a profile with that name and a different password. Type that profile's password to put it online, or pick another name.";
+        return;
+      }
+      if (carryFrom.toLowerCase() !== name.toLowerCase() && profileExists(name)) {
+        sfx.dryFire();
+        note.textContent = "This device already has a different profile with that name. Pick another name.";
+        return;
+      }
+      const carried = collectProgress(carryFrom);
+      const s = await onlineSignup(name, pass, carried, ctl.signal);
+      if (!stillWanted()) return;
+      if (!s.ok) return signInFailed(s);
+      // taken online under a new name: the save moves to that name on this device too
+      if (carryFrom.toLowerCase() !== s.name.toLowerCase()) applyProgress(s.name, carried);
+      return finishOnline(s, true, carried);
+    }
+
+    /*
+     * A name somebody else in the world already has (or the wrong password
+     * for one's own): a profile of that name kept on this device still opens
+     * for whoever it belongs to — here only. Anybody else is told the
+     * password is wrong.
+     */
+    if (r.why === "wrong" && profileExists(name) && (proven(name) || (hasPassword(name) && (await checkPassword(name, pass))))) {
+      if (!stillWanted()) return;
+      return openHereOnly(name);
+    }
+    signInFailed(r);
+  } finally {
+    if (stillWanted()) {
+      signingIn = false;
+      signInAbort = null;
+    }
+  }
+}
+
+/** A profile that cannot go online under its name, opened on this device. */
+function openHereOnly(name) {
+  doSignIn(name);
+  toast("OPENED THE PROFILE SAVED ON THIS DEVICE — THAT NAME CANNOT GO ONLINE");
+}
+
+function signInFailed(r) {
+  if (r.why === "offline" && r.status === -1) return; // cancelled on purpose
+  sfx.dryFire();
+  $("signin-note").textContent =
+    r.why === "taken"
+      ? "That name is taken — somebody already has it. Pick another."
+      : r.why === "wrong"
+        ? "Wrong password for that name."
+        : r.error ?? "Could not sign in. Try again.";
+  if (r.why === "wrong") {
+    $("pass-input").value = "";
+    $("pass-input").focus();
+  }
+}
+
+/*
+ * The server said yes. Lay the account's save in (a login) or keep what this
+ * device carried up (a signup), sign in, and write down what the server holds
+ * — the copy it agreed to, not what doSignIn adds after, so a guest's run or
+ * the welcome gift that doSignIn puts in still goes up on the next save.
+ */
+function finishOnline(r, made, carried = null) {
+  const name = r.name;
+  setToken(r.token);
+  let agreed = carried;
+  if (!made) {
+    /*
+     * A profile of this name already here that has never been in step with
+     * this account. If it has been played more than the account has, it is
+     * the one kept, and goes up over it; otherwise it is put aside — not lost
+     * — and the account's copy comes in.
+     */
+    const neverSynced = profileExists(name) && syncState(name).rev < 0;
+    const localWins = neverSynced && (r.progress == null || playedIn(collectProgress(name)) > playedIn(r.progress));
+    if (localWins) agreed = r.progress ?? null;
+    else {
+      if (neverSynced) backupProfile(name);
+      if (r.progress != null) applyProgress(name, r.progress);
+      agreed = r.progress != null ? collectProgress(name) : null;
+    }
+  }
+  doSignIn(name);
+  setSyncState(name, { rev: r.rev ?? 0, copy: agreed });
+  sync.ready = true;
+  toast(made ? "ACCOUNT CREATED" : "SIGNED IN");
+  renderAccount();
+  void pushAccount();
+  void syncPurchases();
+}
+
+/*
+ * Keeping the account and this device in step.
+ *
+ * The server numbers every save it takes (`rev`), and this device remembers
+ * the number and the exact save it last agreed with (account.js syncState).
+ * From those two, every case has one answer:
+ *
+ *   nothing changed anywhere           nothing to do
+ *   only this device changed           send it up, built on the number it has
+ *   only the account changed           take the account's copy
+ *   both changed                       keep whichever has been played more
+ *
+ * Nothing is ever sent up before this device has first heard what the
+ * server holds (`sync.ready`) — sending first is how an old copy on a tablet
+ * used to overwrite the progress made since on a phone.
+ */
+const sync = { ready: false, busy: false, purchasesDone: false };
+
+/** Lay the account's copy in and redraw everything it touches. */
+function takeServerCopy(name, progress) {
+  if (!applyProgress(name, progress)) return false;
+  reloadShop();
+  reloadBank();
+  reloadStarter();
+  reloadWallet();
+  syncCodeTokens();
+  renderAccount();
+  renderShopButton();
+  renderStarterButton();
+  applySkin(skinById(wallet.equipped));
+  return true;
+}
+
+/*
+ * Both sides moved on since they last agreed. The one played more is kept:
+ * it is the one with more play since they parted. Returns true when this
+ * device's copy is to be sent up over the account's.
+ */
+function settleBothChanged(name, server) {
+  const local = collectProgress(name);
+  if (server.progress == null || playedIn(local) > playedIn(server.progress)) {
+    setSyncState(name, { rev: server.rev, copy: syncState(name).copy });
+    return true;
+  }
+  if (takeServerCopy(name, server.progress)) {
+    setSyncState(name, { rev: server.rev, copy: collectProgress(name) });
+    toast("LOADED YOUR NEWER PROGRESS FROM YOUR OTHER DEVICE");
+  }
+  return false;
+}
+
+/** The session ended (signed out or deleted on another device): stop, say so, offer the way back. */
+function sessionLost(tok) {
+  if (token() === tok) setToken(null);
+  sync.ready = false;
+  renderAccount();
+  toast("SIGNED OUT ONLINE — SIGN IN AGAIN TO KEEP SAVING ONLINE");
+}
+
+async function pullAccount() {
+  if (!accountsOnline() || !signedIn() || !payReady() || sync.busy) return;
+  const name = account.name;
+  const tok = token();
+  sync.busy = true;
+  let send = false;
+  try {
+    const r = await pullProgress(tok);
+    // signed out or into someone else while it was out: this answer is nobody's now
+    if (account.name !== name || token() !== tok) return;
+    if (r.status === 401) return sessionLost(tok);
+    if (!r.ok) return; // offline, or the server still asleep: the next round tries again
+    const st = syncState(name);
+    const local = collectProgress(name);
+    if (r.rev === st.rev) send = local !== st.copy;
+    else if (local === st.copy) {
+      if (r.progress != null && takeServerCopy(name, r.progress)) setSyncState(name, { rev: r.rev, copy: collectProgress(name) });
+      else setSyncState(name, { rev: r.rev, copy: st.copy });
+    } else send = settleBothChanged(name, r);
+    sync.ready = true;
+  } finally {
+    sync.busy = false;
+  }
+  if (send) void pushAccount();
+  // bought while away: only now, so the copy just taken cannot land on top of it
+  if (sync.ready && !sync.purchasesDone) {
+    sync.purchasesDone = true;
+    void syncPurchases(sync.purchaseRetries ?? 0);
+  }
+}
+
+async function pushAccount(closing = false) {
+  if (!accountsOnline() || !signedIn() || !payReady() || !sync.ready || sync.busy) return;
+  const name = account.name;
+  const tok = token();
+  const st = syncState(name);
+  const local = collectProgress(name);
+  if (local === st.copy) return;
+  sync.busy = true;
+  let again = false;
+  try {
+    const r = await pushProgress(local, st.rev, { keepalive: closing, tok });
+    // what the server now holds is true of that account whoever is signed in now
+    if (r.ok) setSyncState(name, { rev: r.rev, copy: local });
+    if (account.name !== name || token() !== tok) return;
+    if (r.status === 401) return sessionLost(tok);
+    if (r.status === 409) again = settleBothChanged(name, r);
+    // anything else — offline, asleep, full — the next round tries again
+  } finally {
+    sync.busy = false;
+  }
+  if (again) void pushAccount(closing);
+}
+
+// a token with nobody signed in is left over from a sign-out that never finished: it goes
+if (token() && !signedIn()) setToken(null);
+void pullAccount();
+setInterval(() => void (sync.ready ? pushAccount() : pullAccount()), 15000);
+addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") void pushAccount(true);
+  // back to the game: another device may have played in between
+  else void pullAccount();
+});
 
 /*
  * With a payment server configured, the same name and password open the
@@ -10143,21 +10992,83 @@ function doSignIn(name) {
   if (!$("skins").classList.contains("hidden")) renderStore();
 }
 
+/** Back to a clean guest, after a sign-out or a delete. */
+function becomeGuest() {
+  signOut();
+  resetWallet(); // the guest left behind starts clean
+  reloadShop(); // and gets the device shop back, not the account's
+  reloadBank();
+  reloadStarter();
+  syncCodeTokens();
+  renderShopButton();
+  renderStarterButton();
+  renderAccount();
+  renderCodeBox();
+  applySkin(skinById(wallet.equipped));
+  if (!$("skins").classList.contains("hidden")) renderStore();
+}
+
 $("account-box").addEventListener("click", (e) => {
   if (e.target.closest("#signin-btn")) openSignIn();
-  if (e.target.closest("#signout-btn")) {
-    signOut();
-    resetWallet(); // the guest left behind starts clean
-    reloadShop(); // and gets the device shop back, not the account's
-    reloadBank();
-    reloadStarter();
-    syncCodeTokens();
-    renderShopButton();
-    renderStarterButton();
+  // a profile only on this device, put online under its own name (or another)
+  if (e.target.closest("#online-btn")) openSignIn(account.name ?? "");
+  if (e.target.closest("#acct-delete")) {
+    if (deleting) return; // one delete at a time; the button says it is on its way
+    clearTimeout(deleteArmTimer);
+    if (!deleteArmed) {
+      deleteArmed = true;
+      sfx.dryFire();
+      renderAccount();
+      toast("THIS DELETES THE ONLINE ACCOUNT AND ITS PROGRESS FOR GOOD");
+      deleteArmTimer = setTimeout(() => {
+        deleteArmed = false;
+        renderAccount();
+      }, 5000);
+      return;
+    }
+    deleteArmed = false;
+    deleting = true;
     renderAccount();
-    renderCodeBox();
-    applySkin(skinById(wallet.equipped));
-    if (!$("skins").classList.contains("hidden")) renderStore();
+    const who = account.name;
+    const tok = token();
+    void deleteOnlineAccount(tok).then((r) => {
+      deleting = false;
+      if (!r.ok) {
+        toast((r.error ?? "COULD NOT DELETE THE ACCOUNT").toUpperCase());
+        renderAccount();
+        return;
+      }
+      if (token() === tok) setToken(null);
+      sync.ready = false;
+      deleteProfile(who);
+      // still signed in to that name (not switched meanwhile): back to a guest
+      if (account.name?.toLowerCase() === who.toLowerCase() || !signedIn()) becomeGuest();
+      else renderAccount();
+      toast("ACCOUNT DELETED — THE NAME IS FREE AGAIN");
+    });
+    return;
+  }
+  if (e.target.closest("#signout-btn")) {
+    /*
+     * The last of the progress goes up, sent with this session's own token —
+     * which is let go of here and now, not when the save lands. Clearing it
+     * "when the save lands" could clear the token of the next account signed
+     * in, if that sign-in was quicker.
+     */
+    const tok = token();
+    const who = account.name;
+    if (accountsOnline() && tok && sync.ready) {
+      const st = syncState(who);
+      const last = collectProgress(who);
+      if (last !== st.copy) {
+        void pushProgress(last, st.rev, { keepalive: true, tok }).then((r) => {
+          if (r.ok) setSyncState(who, { rev: r.rev, copy: last });
+        });
+      }
+    }
+    if (tok) setToken(null);
+    sync.ready = false;
+    becomeGuest();
   }
 });
 
@@ -10171,10 +11082,17 @@ $("signin").addEventListener("click", (e) => {
       armedDelete = who;
       sfx.dryFire();
     } else {
-      deleteProfile(who);
+      /*
+       * This list only ever removes the copy kept on this device. An online
+       * account is deleted from the account box while signed in to it —
+       * which this panel is never open for.
+       */
       armedDelete = null;
+      const current = account.name?.toLowerCase() === who.toLowerCase();
+      deleteProfile(who);
       sfx.swap?.();
-      renderAccount();
+      if (current) becomeGuest();
+      else renderAccount();
     }
     /*
      * Redraw first, THEN write the message. openSignIn resets the note to the
@@ -10184,8 +11102,10 @@ $("signin").addEventListener("click", (e) => {
      */
     openSignIn();
     $("signin-note").textContent = arming
-      ? `Tap again to delete ${who} and everything saved under it. This cannot be undone.`
-      : `${who} deleted.`;
+      ? `Tap again to remove ${who} and everything saved under it from this device. This cannot be undone.`
+      : accountsOnline()
+        ? `${who} removed from this device. To delete the online account itself, sign in to it and delete it here.`
+        : `${who} deleted.`;
     return;
   }
 
@@ -10597,6 +11517,10 @@ function resetGame() {
     cooldown: 0,
     reloadTimer: 0,
     recoil: 0,
+    aimKick: 0,
+    aimKickYaw: 0,
+    aimHeld: 0,
+    aimHeldYaw: 0,
     triggerHeld: false,
     knifeCd: 0,
     // a skipped start gets time with the map to itself; wave 1 does not
@@ -11732,9 +12656,25 @@ if (import.meta.env.DEV) {
     magnifyOf,
     liveCap,
     scene,
+    // world-wide accounts: save, send up and fetch on demand, for a two-device test
+    saveWallet,
+    pushAccount,
+    pullAccount,
+    sync,
+    syncState,
+    collectProgress,
+    signedIn,
+    get accountName() {
+      return account.name;
+    },
     // the Special OP skins, so a test can wear one and press Z headlessly
     heroZ,
     hero,
+    // Tiny Genius's machines, so a test can pull each one and watch it work
+    machines,
+    machineRockets,
+    MACHINES,
+    pullMachine,
     heroKey,
     hurtPlayer,
     spawnZombie,
@@ -11885,8 +12825,11 @@ if (import.meta.env.DEV) {
 buildComposer();
 lobbyScene.environment = createSky().bakeEnvironment(renderer);
 
-// back from Stripe? Ask a few times; otherwise just once, for anything bought elsewhere
-void syncPurchases(returnedFromCheckout() ? 6 : 0);
+// back from Stripe? Ask a few times; otherwise just once, for anything bought elsewhere —
+// and signed in to an online account, only once its copy has come down (pullAccount),
+// so the copy cannot land on top of the coins just handed over
+sync.purchaseRetries = returnedFromCheckout() ? 6 : 0;
+if (!(accountsOnline() && payReady()) || sync.purchasesDone) void syncPurchases(sync.purchaseRetries);
 // Paddle's checkout closes over the game instead: ask the same way when it says it is done
 addEventListener("za:paid", () => void syncPurchases(8));
 

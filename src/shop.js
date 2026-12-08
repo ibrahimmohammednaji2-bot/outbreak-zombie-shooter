@@ -138,6 +138,9 @@ const BLANK = {
   roadStreak: 0, // days in a row, as of roadDay
   playDay: "", // which day playSecs belongs to
   playSecs: 0,
+  // every second ever played, never reset: when two devices have both moved one
+  // account on, the copy that has been played more is the one kept
+  lifeSecs: 0,
   welcomed: false, // the 100-coin present, given once
 };
 
@@ -182,6 +185,7 @@ function read() {
       roadStreak: Number.isFinite(Number(raw.roadStreak)) ? Math.max(0, Math.floor(Number(raw.roadStreak))) : 0,
       playDay: typeof raw.playDay === "string" ? raw.playDay : "",
       playSecs: Number.isFinite(Number(raw.playSecs)) ? Math.max(0, Number(raw.playSecs)) : 0,
+      lifeSecs: Number.isFinite(Number(raw.lifeSecs)) ? Math.max(0, Number(raw.lifeSecs)) : 0,
       welcomed: raw.welcomed === true,
       // only ids this build still knows about; a renamed tier is dropped
       vip: Array.isArray(raw.vip) ? raw.vip.filter((id) => vipById(id) !== null) : [],
@@ -317,6 +321,7 @@ export function addPlayTime(seconds) {
   }
   const before = shop.playSecs;
   shop.playSecs += seconds;
+  shop.lifeSecs = (shop.lifeSecs || 0) + seconds;
   // saving every frame would be sixty localStorage writes a second
   if (Math.floor(shop.playSecs / 30) !== Math.floor(before / 30)) saveShop();
 }

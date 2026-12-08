@@ -19,6 +19,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { openStore } from "./store.js";
 // the same offer of the day the shop shows, so the price charged is the price shown
 import { aedToday } from "../src/offer.js";
 
@@ -52,7 +53,15 @@ const DB_FILE = process.env.DATA_FILE
  * Until then the server will not start a checkout, because taking money it
  * might lose the record of is worse than not taking it.
  */
-const STORAGE_IS_PERSISTENT = process.env.DATA_FILE ? true : false;
+const STORAGE_IS_PERSISTENT = process.env.DATA_FILE || process.env.DATABASE_URL ? true : false;
+
+/*
+ * On Render with no database, the "file" is on a disk that is wiped every
+ * time the free server sleeps — every account would vanish within the hour
+ * and its name be free for anyone. So there, no accounts are made at all
+ * until DATABASE_URL is filled in.
+ */
+const ACCOUNTS_SAFE = !(process.env.RENDER && !process.env.DATABASE_URL);
 
 const PORT = process.env.PORT ?? 8787;
 const STRIPE_SECRET = process.env.STRIPE_SECRET ?? "";
@@ -235,30 +244,29 @@ const filsToday = (entry) => Math.round(aedToday(entry.fils / 100) * 100);
  * A JSON file is plenty for a game this size and keeps the server
  * dependency-free. Swap for Postgres when it stops being enough.
  */
-function load() {
-  try {
-    return JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-  } catch {
-    return { users: {}, sessions: {}, orders: {}, pending: {} };
-  }
-}
+/*
+ * The data lives in server/store.js: a Postgres database when DATABASE_URL is
+ * set (Neon, for the free Render plan, whose disk does not survive a restart),
+ * a JSON file otherwise. Everything is read from `db`, the copy in memory;
+ * every change is written with store.put/insert/remove for the one row it
+ * touched, and anything a player is told has been saved is only answered
+ * once that write has finished.
+ */
+const store = await openStore({ databaseUrl: process.env.DATABASE_URL, file: DB_FILE });
+const db = await store.load();
 
-function save(db) {
-  const tmp = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DB_FILE); // atomic, so a crash cannot half-write it
+/** Store an order and the account it paid into. */
+function persistOrder(orderId) {
+  const o = db.orders[orderId];
+  return Promise.all([store.put("orders", orderId, o), db.users[o.user] ? store.put("users", o.user, db.users[o.user]) : null]);
 }
-
-let db = load();
-// files written before Paddle have no list of payments waiting to be confirmed
-db.orders ??= {};
-db.pending ??= {};
 
 /*
  * Hand over what an order bought, once. Both webhooks end here, so the rules
  * cannot drift apart: `db.orders[orderId]` is the whole of the duplicate
  * protection — payment companies retry a webhook they did not get a 200 from,
- * and without it a retry would top the purse up twice for one payment.
+ * and without it a retry would top the purse up twice for one payment. The
+ * webhook stores it (persistOrder) before it answers, retry or not.
  */
 function grantOrder(orderId, id, item, skinId) {
   const user = db.users[id];
@@ -277,92 +285,406 @@ function grantOrder(orderId, id, item, skinId) {
     const owned = isSkin ? `skin:${skinId}` : entry.grant.entitlement;
     if (!user.entitlements.includes(owned)) user.entitlements.push(owned);
   }
-  save(db);
   console.log(`granted ${entry.name} to ${id} (order ${orderId})`);
   return true;
 }
 
-/* ── passwords ───────────────────────────────────────────────── */
+/* ── names, sessions, progress, and brakes on abuse ──────────── */
 
-function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
-  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
-  return `${salt}:${hash}`;
+/*
+ * One name, one person, the world over. The id is the name folded the same
+ * way on every device: one Unicode spelling (NFC), no spaces at the ends,
+ * runs of spaces as one, any case.
+ */
+const cleanName = (name) => String(name ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
+const accountId = (name) => cleanName(name).toLowerCase();
+
+/** Why a name cannot be an account, or null. The game's sign-in box checks the same rules first. */
+function nameProblem(name) {
+  const n = cleanName(name);
+  if (n.length < 2) return "A name needs at least 2 characters.";
+  if (n.length > 64) return "A name can have at most 64 characters.";
+  if (!/^[\p{L}\p{M}\p{N} ._@+'-]+$/u.test(n)) return "A name can only use letters, numbers, spaces and . _ - @ + '";
+  return null;
 }
 
-function verifyPassword(password, stored) {
-  const [salt, hash] = stored.split(":");
-  const check = crypto.scryptSync(password, salt, 64).toString("hex");
-  return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(check));
+function passwordProblem(password) {
+  const p = String(password ?? "");
+  if (p.length < 6) return "A password needs at least 6 characters.";
+  if (p.length > 200) return "That password is too long.";
+  return null;
+}
+
+/*
+ * The game's save is one string the server never reads — it only keeps it,
+ * and hands it back. 200 KB is many times a real one; the cap is what keeps
+ * one script from filling the server's memory with junk.
+ */
+const MAX_PROGRESS = 200_000;
+const progressBytes = (p) => (typeof p === "string" ? Buffer.byteLength(p) : 0);
+function progressProblem(progress) {
+  if (progress == null) return null;
+  if (typeof progress !== "string") return "That is not a save.";
+  if (progressBytes(progress) > MAX_PROGRESS) return "That save is too big.";
+  return null;
+}
+
+// everything the accounts hold, roughly, so a flood of junk accounts is refused before it fills the memory
+let storedBytes = Object.values(db.users).reduce((n, u) => n + progressBytes(u.progress), 0);
+const STORED_LIMIT = 100_000_000;
+
+/*
+ * Who is asking. Render passes the player's address in X-Forwarded-For. A
+ * client can put words of its own in front of it, so this is only ever used
+ * to tell people apart for the brakes below, each of which has a second
+ * limit that does not depend on it.
+ */
+const clientIp = (req) => String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() || req.socket.remoteAddress || "?";
+
+/** A count over a window, per key. */
+function counter(windowMs) {
+  const m = new Map();
+  const live = (k) => {
+    const t = m.get(k);
+    if (t && Date.now() - t.since < windowMs) return t;
+    m.delete(k);
+    return null;
+  };
+  return {
+    count: (k) => live(k)?.count ?? 0,
+    bump(k) {
+      const t = live(k);
+      if (t) t.count++;
+      else m.set(k, { since: Date.now(), count: 1 });
+    },
+    clear: (k) => m.delete(k),
+    prune() {
+      for (const k of [...m.keys()]) live(k);
+    },
+  };
+}
+
+/*
+ * Wrong passwords. Ten for one name from one place in ten minutes, and that
+ * place has to wait — but only that place: a stranger guessing at your name
+ * no longer locks YOU out. Behind it, a hundred an hour for one name from
+ * anywhere at all, which is what stops a guesser who keeps changing where
+ * they claim to be; and three hundred misses an hour from one place across
+ * every name, which stops one password being tried against everybody.
+ */
+const missByPair = counter(10 * 60 * 1000);
+const missByName = counter(60 * 60 * 1000);
+const missByIp = counter(60 * 60 * 1000);
+const loginLimited = (ip, id) => missByPair.count(`${ip}|${id}`) >= 10 || missByName.count(id) >= 100 || missByIp.count(ip) >= 300;
+
+// new accounts: twenty an hour from one place (a classroom is one place), and two hundred an hour in all
+const signupsByIp = counter(60 * 60 * 1000);
+const signupsAll = counter(60 * 60 * 1000);
+const signupLimited = (ip) => signupsByIp.count(ip) >= 20 || signupsAll.count("all") >= 200;
+
+setInterval(() => {
+  for (const c of [missByPair, missByName, missByIp, signupsByIp, signupsAll]) c.prune();
+}, 10 * 60 * 1000).unref();
+
+/* ── passwords ───────────────────────────────────────────────── */
+
+/*
+ * scrypt, run on Node's worker threads rather than the one that answers
+ * requests — a sign-in costs a fifth of a second of CPU, and on a small
+ * server doing that in line would hold up everybody else for it.
+ */
+const scrypt = (password, salt) =>
+  new Promise((ok, fail) => crypto.scrypt(password, salt, 64, (e, key) => (e ? fail(e) : ok(key))));
+
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return `${salt}:${(await scrypt(password, salt)).toString("hex")}`;
+}
+
+async function verifyPassword(password, stored) {
+  const [salt, hash] = String(stored ?? "").split(":");
+  if (!salt || !hash) return false;
+  const check = (await scrypt(password, salt)).toString("hex");
+  return check.length === hash.length && crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(check));
 }
 
 /* ── http helpers ────────────────────────────────────────────── */
 
 const send = (res, code, body) => {
+  if (res.headersSent) return;
   const payload = JSON.stringify(body);
   res.writeHead(code, {
     "content-type": "application/json",
     "access-control-allow-origin": "*",
     "access-control-allow-headers": "content-type, authorization",
-    "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+    "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
   });
   res.end(payload);
 };
 
-function readBody(req) {
-  return new Promise((resolve) => {
+/** An error with the status it should be answered with. */
+const refusal = (status, message) => Object.assign(new Error(message), { status });
+
+/*
+ * The request's body, up to `max` bytes. Anything longer is refused the
+ * moment it passes the limit — not after it has all been held in memory —
+ * and the rest is read and thrown away.
+ */
+function readBody(req, max) {
+  return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+    let size = 0;
+    let done = false;
+    const finish = (fn, v) => {
+      if (done) return;
+      done = true;
+      fn(v);
+    };
+    req.on("data", (c) => {
+      if (done) return;
+      size += c.length;
+      if (size > max) {
+        chunks.length = 0;
+        finish(reject, refusal(413, "That is too big."));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => finish(resolve, Buffer.concat(chunks)));
+    req.on("error", () => finish(reject, refusal(400, "The request did not arrive.")));
+    req.on("aborted", () => finish(reject, refusal(400, "The request did not arrive.")));
   });
 }
 
-function userFrom(req) {
-  const token = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
-  const name = db.sessions[token];
-  return name ? { name, user: db.users[name] } : null;
+const SMALL_BODY = 16_000;
+// a save travels as JSON inside JSON, which can double its size
+const PROGRESS_BODY = MAX_PROGRESS * 2 + 4_000;
+
+function parseJson(buf) {
+  try {
+    const v = JSON.parse(buf.toString("utf8") || "{}");
+    if (v && typeof v === "object" && !Array.isArray(v)) return v;
+  } catch {
+    /* answered below */
+  }
+  throw refusal(400, "That is not a request this server understands.");
+}
+
+/*
+ * Who a request's token belongs to. Read from memory, and from the database
+ * when memory has not heard of it — while Render swaps one copy of the server
+ * for the next, a player can be signed in by the old copy a moment before the
+ * new one takes over.
+ */
+async function userFrom(req) {
+  const token = String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!token || token.length > 100) return null;
+  let id = db.sessions[token];
+  if (id === undefined) {
+    const there = await store.get("sessions", token).catch(() => null);
+    if (typeof there !== "string") return null;
+    id = db.sessions[token] = there;
+  }
+  let user = db.users[id];
+  if (!user) {
+    user = await store.get("users", id).catch(() => null);
+    if (!user) return null;
+    db.users[id] = user;
+    storedBytes += progressBytes(user.progress);
+  }
+  return { id, name: id, user, token };
+}
+
+/** A new session for an account, stored before its token is handed out. */
+async function openSession(id) {
+  const token = crypto.randomUUID();
+  db.sessions[token] = id;
+  try {
+    await store.put("sessions", token, id);
+  } catch {
+    delete db.sessions[token];
+    throw refusal(503, "The game server could not save just now. Try again in a minute.");
+  }
+  return token;
+}
+
+/** The account's row as the database has it, if that is newer than memory's (see userFrom). */
+async function freshest(id) {
+  const there = await store.get("users", id).catch(() => null);
+  const here = db.users[id];
+  if (there && (!here || (there.rev ?? 0) > (here.rev ?? 0))) {
+    storedBytes += progressBytes(there.progress) - progressBytes(here?.progress);
+    db.users[id] = there;
+  }
+  return db.users[id] ?? null;
+}
+
+/** Change a user and store it; if the write fails, put memory back and answer 503. */
+async function changeUser(id, change) {
+  const user = db.users[id];
+  const before = structuredClone(user);
+  change(user);
+  try {
+    await store.put("users", id, user);
+  } catch {
+    for (const k of Object.keys(user)) delete user[k];
+    Object.assign(user, before);
+    throw refusal(503, "The game server could not save just now. It will try again.");
+  }
 }
 
 /* ── routes ──────────────────────────────────────────────────── */
 
 async function handle(req, res, url) {
-  // ── accounts ──
+  /*
+   * ── accounts ──
+   *
+   * One name, one account, for the whole world: the name is the account's id
+   * (any case, trimmed), and signing up refuses one that exists. The game
+   * tells "no account by that name" (404) from "wrong password" (401) so it
+   * can offer to make the account — and so a taken name is never silently
+   * signed into. Progress — the game's own save, as one opaque string — comes
+   * back with every login, which is how an account follows you to a new device.
+   */
+  if ((url.pathname === "/api/signup" || url.pathname === "/api/login") && !ACCOUNTS_SAFE) {
+    return send(res, 503, { error: "The game server has no database set up yet, so accounts are switched off." });
+  }
+
   if (url.pathname === "/api/signup" && req.method === "POST") {
-    const { name, password } = JSON.parse(await readBody(req));
-    const id = String(name ?? "").trim().toLowerCase();
-    if (!id || !password || password.length < 6) {
-      return send(res, 400, { error: "Name and a password of six or more characters." });
-    }
+    const { name, password, progress } = parseJson(await readBody(req, PROGRESS_BODY));
+    const bad = nameProblem(name) ?? passwordProblem(password) ?? progressProblem(progress);
+    if (bad) return send(res, 400, { error: bad });
+    const id = accountId(name);
+    const ip = clientIp(req);
+    if (signupLimited(ip)) return send(res, 429, { error: "Too many new accounts from here. Try again in an hour." });
+    if (storedBytes > STORED_LIMIT) return send(res, 503, { error: "The game server is full right now. Try again later." });
     if (db.users[id]) return send(res, 409, { error: "That name is taken." });
 
-    db.users[id] = {
-      name: String(name).trim(),
-      password: hashPassword(password),
+    const user = {
+      name: cleanName(name),
+      password: await hashPassword(String(password)),
       wallet: { coins: 0, owned: [], equipped: null, code: { redeemed: false, active: false } },
       entitlements: [],
       created: Date.now(),
+      // every save the account takes counts this up, so a device can tell a newer one from its own
+      rev: 0,
     };
-    const token = crypto.randomUUID();
-    db.sessions[token] = id;
-    save(db);
-    return send(res, 200, { token, name: db.users[id].name });
+    if (typeof progress === "string") {
+      user.progress = progress;
+      user.progressAt = Date.now();
+      user.rev = 1;
+    }
+    // two people asking for one name at the same moment: the first to get here has it
+    if (db.users[id]) return send(res, 409, { error: "That name is taken." });
+    db.users[id] = user;
+    /*
+     * And the database has the last word, not this copy of the server's memory:
+     * while Render swaps one copy for the next, the other may have just made it.
+     */
+    let made;
+    try {
+      made = await store.insert("users", id, user);
+    } catch {
+      delete db.users[id];
+      return send(res, 503, { error: "The game server could not save just now. Try again in a minute." });
+    }
+    if (!made) {
+      const there = await store.get("users", id).catch(() => null);
+      if (there) db.users[id] = there;
+      else delete db.users[id];
+      return send(res, 409, { error: "That name is taken." });
+    }
+    storedBytes += progressBytes(user.progress);
+    signupsByIp.bump(ip);
+    signupsAll.bump("all");
+    const token = await openSession(id);
+    return send(res, 200, { token, name: user.name, rev: user.rev });
   }
 
   if (url.pathname === "/api/login" && req.method === "POST") {
-    const { name, password } = JSON.parse(await readBody(req));
-    const id = String(name ?? "").trim().toLowerCase();
-    const user = db.users[id];
-    if (!user || !verifyPassword(password ?? "", user.password)) {
-      return send(res, 401, { error: "Wrong name or password." });
+    const { name, password } = parseJson(await readBody(req, SMALL_BODY));
+    const id = accountId(name);
+    const ip = clientIp(req);
+    if (loginLimited(ip, id)) return send(res, 429, { error: "Too many wrong passwords. Wait ten minutes and try again." });
+    // not in memory may still be in the database (see userFrom)
+    const user = db.users[id] ?? (await freshest(id));
+    if (!user) {
+      missByIp.bump(ip); // a run of names that do not exist is someone fishing
+      return send(res, 404, { error: "There is no account with that name." });
     }
-    const token = crypto.randomUUID();
-    db.sessions[token] = id;
-    save(db);
-    return send(res, 200, { token, name: user.name });
+    if (!(await verifyPassword(String(password ?? ""), user.password))) {
+      missByPair.bump(`${ip}|${id}`);
+      missByName.bump(id);
+      missByIp.bump(ip);
+      return send(res, 401, { error: "Wrong password for that name." });
+    }
+    missByPair.clear(`${ip}|${id}`);
+    const now = (await freshest(id)) ?? user;
+    const token = await openSession(id);
+    return send(res, 200, { token, name: now.name, progress: now.progress ?? null, rev: now.rev ?? 0 });
+  }
+
+  /*
+   * The whole save, both ways: up while you play, down on a new device.
+   *
+   * Every save the server takes has a number, `rev`, one more than the last.
+   * A device says which number its copy was built on (`base`); if the account
+   * has moved on since — another device saved in between — the save is
+   * refused with 409 and the newer copy, and the device decides what to keep.
+   * Without that, whichever device saved last simply won, and a tablet left
+   * open in a drawer for a week could wipe a week of play on the phone.
+   */
+  if (url.pathname === "/api/progress") {
+    const auth = await userFrom(req);
+    if (!auth) return send(res, 401, { error: "Sign in first." });
+    if (req.method === "GET") {
+      const user = (await freshest(auth.id)) ?? auth.user;
+      return send(res, 200, { progress: user.progress ?? null, rev: user.rev ?? 0 });
+    }
+    if (req.method === "PUT") {
+      const { progress, base } = parseJson(await readBody(req, PROGRESS_BODY));
+      const bad = progress == null ? "That is not a save." : progressProblem(progress);
+      if (bad) return send(res, 400, { error: bad });
+      const user = auth.user;
+      const rev = user.rev ?? 0;
+      if (base !== rev) return send(res, 409, { error: "This account was saved from another device.", progress: user.progress ?? null, rev });
+      const grow = progressBytes(progress) - progressBytes(user.progress);
+      if (grow > 0 && storedBytes + grow > STORED_LIMIT) return send(res, 503, { error: "The game server is full right now." });
+      await changeUser(auth.id, (u) => {
+        u.progress = progress;
+        u.progressAt = Date.now();
+        u.rev = rev + 1;
+      });
+      storedBytes += grow;
+      return send(res, 200, { ok: true, rev: user.rev });
+    }
+  }
+
+  /*
+   * Deleting an account, as Google Play requires of any app that makes them:
+   * the account, its progress and every session it has open — gone from the
+   * database first, and only then from memory, so a delete that fails is
+   * answered as one and can simply be tried again. Its orders stay, as the
+   * record of what was paid for.
+   */
+  if (url.pathname === "/api/account" && req.method === "DELETE") {
+    const auth = await userFrom(req);
+    if (!auth) return send(res, 401, { error: "Sign in first." });
+    try {
+      await store.remove("users", auth.id);
+      await store.removeSessionsOf(auth.id);
+    } catch {
+      return send(res, 503, { error: "The game server could not delete it just now. Try again in a minute." });
+    }
+    storedBytes -= progressBytes(db.users[auth.id]?.progress);
+    delete db.users[auth.id];
+    for (const [t, who] of Object.entries(db.sessions)) if (who === auth.id) delete db.sessions[t];
+    return send(res, 200, { deleted: true });
   }
 
   // ── progress ──
   if (url.pathname === "/api/save") {
-    const auth = userFrom(req);
+    const auth = await userFrom(req);
     if (!auth) return send(res, 401, { error: "Sign in first." });
 
     if (req.method === "GET") {
@@ -373,18 +695,21 @@ async function handle(req, res, url) {
     }
 
     if (req.method === "PUT") {
-      const body = JSON.parse(await readBody(req));
+      const body = parseJson(await readBody(req, SMALL_BODY * 4));
       const w = body.wallet ?? {};
+      // ids, not essays: anything else is somebody filling the database
+      const isId = (s) => typeof s === "string" && /^[\w:.-]{1,64}$/.test(s);
       // Coins and owned skins come from the client, which the player controls,
       // so they are advisory. Entitlements never are — those only ever come
       // from a verified payment below.
-      auth.user.wallet = {
-        coins: Math.max(0, Number(w.coins) || 0),
-        owned: Array.isArray(w.owned) ? w.owned.slice(0, 500) : [],
-        equipped: typeof w.equipped === "string" ? w.equipped : null,
-        code: { redeemed: !!w.code?.redeemed, active: !!w.code?.active },
-      };
-      save(db);
+      await changeUser(auth.id, (u) => {
+        u.wallet = {
+          coins: Math.max(0, Math.min(1e12, Number(w.coins) || 0)),
+          owned: Array.isArray(w.owned) ? w.owned.filter(isId).slice(0, 500) : [],
+          equipped: isId(w.equipped) ? w.equipped : null,
+          code: { redeemed: !!w.code?.redeemed, active: !!w.code?.active },
+        };
+      });
       return send(res, 200, { ok: true });
     }
   }
@@ -392,26 +717,30 @@ async function handle(req, res, url) {
   /*
    * What the account owns, and any coins or tokens bought since it last
    * asked — handed over once and zeroed in the same breath, so asking twice
-   * cannot pay out one pack twice.
+   * cannot pay out one pack twice. The zero is stored before the credit is
+   * handed over, or a restart could hand it over again.
    */
   if (url.pathname === "/api/claim" && req.method === "POST") {
-    const auth = userFrom(req);
+    const auth = await userFrom(req);
     if (!auth) return send(res, 401, { error: "Sign in first." });
     const credit = { coins: auth.user.coins ?? 0, tokens: auth.user.tokens ?? 0 };
-    auth.user.coins = 0;
-    auth.user.tokens = 0;
-    save(db);
+    if (credit.coins || credit.tokens) {
+      await changeUser(auth.id, (u) => {
+        u.coins = 0;
+        u.tokens = 0;
+      });
+    }
     return send(res, 200, { entitlements: auth.user.entitlements, credit });
   }
 
   // ── checkout ──
   if (url.pathname === "/api/checkout" && req.method === "POST") {
-    const auth = userFrom(req);
+    const auth = await userFrom(req);
     if (!auth) return send(res, 401, { error: "Sign in first." });
     const blocked = notSellable();
     if (blocked) return send(res, 501, { error: blocked });
 
-    const { item, skinId } = JSON.parse(await readBody(req));
+    const { item, skinId } = parseJson(await readBody(req, SMALL_BODY));
     const entry = CATALOGUE[item];
     if (!entry) return send(res, 400, { error: "That is not for sale." });
     if (isSkinItem(item) && !validSkinFor(item, skinId)) {
@@ -459,8 +788,14 @@ async function handle(req, res, url) {
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok || !out.data?.id) return send(res, 502, { error: out.error?.detail ?? "Paddle refused." });
-      db.pending[out.data.id] = { user: auth.name, item, skinId: isSkin ? String(skinId) : "", cents, at: Date.now() };
-      save(db);
+      db.pending[out.data.id] = { user: auth.id, item, skinId: isSkin ? String(skinId) : "", cents, at: Date.now() };
+      // the webhook only honours a transaction it can find here, so it is stored before the checkout opens
+      try {
+        await store.put("pending", out.data.id, db.pending[out.data.id]);
+      } catch {
+        delete db.pending[out.data.id];
+        return send(res, 503, { error: "The game server could not save just now. Try again in a minute." });
+      }
       return send(res, 200, {
         paddle: { transactionId: out.data.id, token: PADDLE_CLIENT_TOKEN, environment: PADDLE_ENV },
       });
@@ -498,7 +833,7 @@ async function handle(req, res, url) {
 
   // ── webhook: the only thing that may grant an entitlement ──
   if (url.pathname === "/api/webhook/stripe" && req.method === "POST") {
-    const raw = await readBody(req);
+    const raw = await readBody(req, 1_000_000);
 
     /*
      * The signature is not optional. Without the secret there is no telling
@@ -527,17 +862,20 @@ async function handle(req, res, url) {
     });
     if (!good) return send(res, 400, { error: "Bad signature." });
 
-    const event = JSON.parse(raw.toString());
+    const event = parseJson(raw);
     if (event.type === "checkout.session.completed") {
       const s = event.data.object;
-      if (s.payment_status === "paid") grantOrder(s.id, String(s.metadata?.user ?? ""), s.metadata?.item, s.metadata?.skinId);
+      if (s.payment_status === "paid") grantOrder(s.id, accountId(s.metadata?.user ?? ""), s.metadata?.item, s.metadata?.skinId);
+      // only acknowledged once it is stored — a retry of one granted earlier included —
+      // or the payment company sends it again
+      if (db.orders[s.id]) await persistOrder(s.id);
     }
     return send(res, 200, { received: true });
   }
 
   // ── Paddle's webhook: the same rule, its own signature ──
   if (url.pathname === "/api/webhook/paddle" && req.method === "POST") {
-    const raw = await readBody(req);
+    const raw = await readBody(req, 1_000_000);
     if (!PADDLE_WEBHOOK_SECRET) return send(res, 503, { error: "Webhook secret not configured." });
     /*
      * Paddle-Signature: ts=<unix seconds>;h1=<hex HMAC-SHA256 of "ts:body">.
@@ -557,7 +895,7 @@ async function handle(req, res, url) {
     });
     if (!good) return send(res, 400, { error: "Bad signature." });
 
-    const event = JSON.parse(raw.toString());
+    const event = parseJson(raw);
     if (event.event_type === "transaction.paid" || event.event_type === "transaction.completed") {
       const t = event.data ?? {};
       const pend = db.pending[t.id];
@@ -565,13 +903,21 @@ async function handle(req, res, url) {
       // only a transaction this server opened, unchanged, for the same account and item
       const price = t.items?.[0]?.price?.unit_price?.amount;
       const matches =
-        pend && cd.user === pend.user && cd.item === pend.item && (price === undefined || Number(price) === pend.cents);
-      if (matches && (t.status === "paid" || t.status === "completed")) {
-        if (grantOrder(t.id, pend.user, pend.item, pend.skinId)) {
+        pend && accountId(cd.user) === pend.user && cd.item === pend.item && (price === undefined || Number(price) === pend.cents);
+      if (matches && (t.status === "paid" || t.status === "completed")) grantOrder(t.id, pend.user, pend.item, pend.skinId);
+      if (db.orders[t.id]) {
+        /*
+         * Granted — now or on an earlier delivery whose write failed. Either
+         * way it is stored before Paddle hears 200: a retry used to be
+         * answered 200 straight away, and a purchase only ever in memory was
+         * gone on the next restart.
+         */
+        await persistOrder(t.id);
+        if (db.pending[t.id]) {
+          await store.remove("pending", t.id);
           delete db.pending[t.id];
-          save(db);
         }
-      } else if (!pend && !db.orders[t.id]) {
+      } else if (!pend) {
         console.warn(`paddle ${event.event_type} for ${t.id}: not a transaction this server opened, ignored`);
       }
     }
@@ -586,7 +932,9 @@ async function handle(req, res, url) {
       provider: paddle ? `paddle (${PADDLE_ENV})` : "stripe",
       payments: (paddle ? PADDLE_API_KEY && PADDLE_CLIENT_TOKEN : STRIPE_SECRET) ? "configured" : "not configured",
       webhook: (paddle ? PADDLE_WEBHOOK_SECRET : STRIPE_WEBHOOK_SECRET) ? "configured" : "not configured - nothing can be granted",
-      storage: STORAGE_IS_PERSISTENT ? `persistent (${DB_FILE})` : "EPHEMERAL - purchases would be lost",
+      storage: STORAGE_IS_PERSISTENT ? `persistent (${store.kind})` : "EPHEMERAL - accounts and purchases would be lost",
+      signups: ACCOUNTS_SAFE ? "on" : "off - set DATABASE_URL",
+      accounts: Object.keys(db.users).length,
       sellable: notSellable() === null,
       why: notSellable(),
     });
@@ -595,16 +943,46 @@ async function handle(req, res, url) {
   send(res, 404, { error: "No such endpoint." });
 }
 
-http
-  .createServer((req, res) => {
-    if (req.method === "OPTIONS") return send(res, 204, {});
-    const url = new URL(req.url, `http://${req.headers.host}`);
-    handle(req, res, url).catch((err) => {
-      console.error(err);
-      send(res, 500, { error: "Server error." });
-    });
-  })
-  .listen(PORT, () => {
-    console.log(`Zombie Attack server on http://localhost:${PORT}`);
-    console.log(`payments: ${PROVIDER === "paddle" ? `paddle (${PADDLE_ENV})` : "stripe"} — ${notSellable() ?? "ready to sell"}`);
+const server = http.createServer((req, res) => {
+  if (req.method === "OPTIONS") return send(res, 204, {});
+  /*
+   * Parsed here, inside a try, against a fixed base. A request for "//" or
+   * "//%zz" is not a URL at all, and parsing it unguarded threw outside every
+   * handler — one such request, which scanners send all day, stopped the
+   * whole server.
+   */
+  let url;
+  try {
+    url = new URL(req.url ?? "/", "http://localhost");
+  } catch {
+    return send(res, 400, { error: "Bad request." });
+  }
+  handle(req, res, url).catch((err) => {
+    if (err?.status) {
+      // a refusal with its own answer; a body cut off for being too big closes the connection
+      if (err.status === 413) res.setHeader("connection", "close");
+      return send(res, err.status, { error: err.message });
+    }
+    console.error(err);
+    send(res, 500, { error: "Server error." });
   });
+});
+
+server.listen(PORT, () => {
+  console.log(`Zombie Attack server on http://localhost:${PORT} — storage: ${store.kind}`);
+  console.log(`payments: ${PROVIDER === "paddle" ? `paddle (${PADDLE_ENV})` : "stripe"} — ${notSellable() ?? "ready to sell"}`);
+});
+
+/*
+ * Render stops the old copy with SIGTERM when a new one takes over. Finish
+ * the writes already asked for before going — each of them was a player
+ * being told "saved".
+ */
+process.on("SIGTERM", () => {
+  server.close();
+  store.idle().finally(() => process.exit(0));
+  setTimeout(() => process.exit(0), 8000).unref();
+});
+
+// a mistake somewhere must cost one request, never every account the server holds
+process.on("unhandledRejection", (e) => console.error("unhandled rejection:", e));

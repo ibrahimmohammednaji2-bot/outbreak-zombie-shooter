@@ -152,15 +152,18 @@
       </div>
 
       <div id="device-line"></div>
-      <div id="account-box"></div>
-      <button id="shop-btn">
-        <span class="shop-title">SHOP</span>
-        <span class="shop-sub" id="shop-sub">Daily reward waiting</span>
-      </button>
-      <!-- only while src/free.js says everything is free -->
-      <div id="free-ribbon" class="hidden">
-        <b>EVERYTHING IS FREE</b>
-        <span>Every skin, weapon, upgrade and VIP is unlocked for you right now.</span>
+      <!-- one column, so a taller account box pushes the shop down instead of sliding under it -->
+      <div id="lobby-left">
+        <div id="account-box"></div>
+        <button id="shop-btn">
+          <span class="shop-title">SHOP</span>
+          <span class="shop-sub" id="shop-sub">Daily reward waiting</span>
+        </button>
+        <!-- only while src/free.js says everything is free -->
+        <div id="free-ribbon" class="hidden">
+          <b>EVERYTHING IS FREE</b>
+          <span>Every skin, weapon, upgrade and VIP is unlocked for you right now.</span>
+        </div>
       </div>
       <div id="code-box"></div>
 

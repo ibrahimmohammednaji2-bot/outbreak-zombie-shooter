@@ -1,13 +1,15 @@
 /*
- * Local profiles.
+ * Profiles on this device.
  *
- * There is no server behind this game, so an account is a named save slot in
- * this browser rather than a real login. Signed in, progress is written to
- * that slot and survives closing the tab. Signed out, you are a guest and
- * nothing is written at all — the run is lost when the page goes.
+ * A profile is a named save slot in this browser. Signed in, progress is
+ * written to that slot and survives closing the tab. Signed out, you are a
+ * guest and nothing is written at all — the run is lost when the page goes.
  *
- * Real accounts that follow you between devices need a backend with auth and
- * a database. This is deliberately not pretending to be that.
+ * With the game's server switched on (src/pay.js), a profile is also the
+ * device's copy of a world-wide account: collectProgress/applyProgress move
+ * the whole save to and from the server, and syncState remembers which of the
+ * server's versions this device last agreed with. Without it, this file is
+ * the whole of what an account is.
  */
 
 const LAST_KEY = "outbreak:lastUser";
@@ -166,6 +168,16 @@ export function signIn(name) {
   if (!clean) return false;
   account.name = clean;
   rememberProfile(clean);
+  /*
+   * Remembered now, not on the first save: an account opened on a new device
+   * that then closes before anything changes would otherwise come back signed
+   * out, with its token left behind for a guest.
+   */
+  try {
+    localStorage.setItem(LAST_KEY, clean);
+  } catch {
+    /* storage unavailable */
+  }
   return true;
 }
 
@@ -188,7 +200,7 @@ export function deleteProfile(name) {
     // and everything else kept under the name: tokens, VIP and the coin road,
     // the bank, the starter guns — or making the name again brings them back
     const lower = clean.toLowerCase();
-    for (const prefix of ["za:shop:", "za:bank:", "za:starter:"]) localStorage.removeItem(prefix + lower);
+    for (const prefix of ["za:shop:", "za:bank:", "za:starter:", SYNC_PREFIX]) localStorage.removeItem(prefix + lower);
     localStorage.setItem(PROFILE_LIST, JSON.stringify(readList().filter((n) => !same(n))));
     const last = localStorage.getItem(LAST_KEY);
     if (last && same(last)) localStorage.removeItem(LAST_KEY);
@@ -197,6 +209,104 @@ export function deleteProfile(name) {
   }
   if (account.name && same(account.name)) account.name = null;
   return true;
+}
+
+/*
+ * Everything that is one player's progress, as a single string: the wallet's
+ * save and the three others kept beside it under the same name. This is what
+ * goes up to the world-wide account and comes back down on another device.
+ */
+const progressKeys = (name) => {
+  const lower = name.trim().toLowerCase();
+  return [saveKey(name), `za:shop:${lower}`, `za:bank:${lower}`, `za:starter:${lower}`];
+};
+const KEY_PART = ["save", "shop", "bank", "starter"];
+
+export function collectProgress(name) {
+  const out = { v: 1 };
+  try {
+    progressKeys(name).forEach((k, i) => {
+      const raw = localStorage.getItem(k);
+      if (raw !== null) out[KEY_PART[i]] = raw;
+    });
+  } catch {
+    /* storage unavailable */
+  }
+  return JSON.stringify(out);
+}
+
+/*
+ * Lay a downloaded save onto this device, under that name — all of it, and
+ * only it. A part the account does not have is removed here too: leaving it
+ * would mix whatever this device once kept under the same name into the
+ * account, and the next save would carry the mix up to every device.
+ */
+export function applyProgress(name, progress) {
+  let data;
+  try {
+    data = JSON.parse(progress);
+  } catch {
+    return false;
+  }
+  if (!data || data.v !== 1) return false;
+  try {
+    progressKeys(name).forEach((k, i) => {
+      const raw = data[KEY_PART[i]];
+      if (typeof raw === "string") localStorage.setItem(k, raw);
+      else localStorage.removeItem(k);
+    });
+    rememberProfile(name);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+/*
+ * A profile of the same name that was on this device before the account came
+ * down onto it — maybe the same person's, maybe a sibling's on a shared iPad.
+ * One copy is put aside under its own key rather than lost without trace.
+ */
+export function backupProfile(name) {
+  try {
+    localStorage.setItem(`za:backup:${name.trim().toLowerCase()}`, collectProgress(name));
+  } catch {
+    /* storage full or unavailable: nothing to be done */
+  }
+}
+
+/*
+ * What this device last agreed with the world-wide account: the server's
+ * version number (`rev`) and the exact save that version held (`copy`). A save
+ * that still equals `copy` has nothing new to send; one that differs has. A
+ * device that has never synced this name has rev -1.
+ */
+const SYNC_PREFIX = "za:sync:";
+export function syncState(name) {
+  try {
+    const s = JSON.parse(localStorage.getItem(SYNC_PREFIX + name.trim().toLowerCase()) ?? "null");
+    if (s && Number.isInteger(s.rev)) return { rev: s.rev, copy: typeof s.copy === "string" ? s.copy : null };
+  } catch {
+    /* unreadable: as if never synced */
+  }
+  return { rev: -1, copy: null };
+}
+export function setSyncState(name, state) {
+  try {
+    localStorage.setItem(SYNC_PREFIX + name.trim().toLowerCase(), JSON.stringify(state));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** Seconds ever played in a save, from its shop record — how two copies of one account are told apart. */
+export function playedIn(progress) {
+  try {
+    const shop = JSON.parse(JSON.parse(progress).shop ?? "{}");
+    return Number(shop.lifeSecs) || 0;
+  } catch {
+    return 0;
+  }
 }
 
 export function signOut() {

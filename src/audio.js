@@ -503,6 +503,32 @@ export function playHero(kind, arg = 0) {
   } else if (kind === "friend") {
     sweep(d, t, 0.15, "sine", 523, 523, 0.16);
     sweep(d, t + 0.12, 0.25, "sine", 784, 784, 0.16);
+  } else if (kind === "machine") {
+    // Tiny Genius pulls one out of nowhere: a ratchet, a clank, a pop
+    for (let i = 0; i < 3; i++) hiss(d, t + i * 0.05, 0.03, "bandpass", 2400 - i * 300, 3, 0.2, 0.001);
+    sweep(d, t + 0.16, 0.1, "square", 180, 90, 0.12);
+    sweep(d, t + 0.22, 0.18, "sine", 420, 980, 0.16);
+  } else if (kind === "zap") {
+    // the Laser Turret
+    sweep(d, t, 0.09, "sawtooth", 1900, 380, 0.05);
+    hiss(d, t, 0.05, "highpass", 5000, 1, 0.06, 0.001);
+  } else if (kind === "freeze") {
+    // the Ice Box: a cold shimmer
+    sweep(d, t, 0.7, "sine", 2300, 3400, 0.07, 0.02);
+    sweep(d, t + 0.05, 0.6, "triangle", 1750, 2600, 0.06, 0.02);
+    hiss(d, t, 0.8, "highpass", 7000, 1, 0.12, 0.05, 9000);
+  } else if (kind === "beep") {
+    // the Zombie Magnet counting down
+    sweep(d, t, 0.06, "sine", 1320, 1320, 0.09);
+  } else if (kind === "launch") {
+    // a rocket out of the Rocket Box
+    hiss(d, t, 0.25, "bandpass", 1300, 0.9, 0.3, 0.005, 2600);
+    sweep(d, t, 0.2, "sawtooth", 260, 1100, 0.05);
+  } else if (kind === "heal") {
+    // the Fix-It Station: a rising chime
+    sweep(d, t, 0.22, "sine", 523, 523, 0.14);
+    sweep(d, t + 0.1, 0.24, "sine", 659, 659, 0.14);
+    sweep(d, t + 0.2, 0.4, "sine", 1046, 1046, 0.14);
   }
 }
 

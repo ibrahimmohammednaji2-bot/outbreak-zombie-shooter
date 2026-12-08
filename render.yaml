@@ -1,34 +1,50 @@
-# One-click hosting for the payment server on Render (render.com).
+# Hosting the game server on Render (render.com), free.
 #
-# In Render: New → Blueprint → pick this repository. It creates the server,
-# gives it a permanent disk for accounts and purchases, and asks you for the
-# three Paddle keys (or the two Stripe ones, if you sell through Stripe). A disk needs a paid instance — Render will not attach one
-# to a free one, and without a disk the server refuses to sell anything.
+# The server holds the world-wide accounts (one name per player, the same
+# account on every device), their progress, and — once a payment provider is
+# set up — purchases.
+#
+# Render's free plan has no disk that survives a restart, so nothing is kept
+# on Render itself: everything lives in a free Postgres database at Neon
+# (neon.tech), whose address goes in DATABASE_URL. The free server sleeps
+# after fifteen minutes with nobody playing and takes up to a minute to wake;
+# the game waits for it.
+#
+# In Render: New → Blueprint → pick this repository → paste the Neon
+# connection string into DATABASE_URL when asked → Apply.
 
 services:
   - type: web
     name: zombie-attack-server
     runtime: node
-    plan: starter
-    # nothing to install: the server uses only Node's own modules
-    buildCommand: echo "no build needed"
+    plan: free
+    # near the players (the Gulf) and next to the database: make the Neon project in Frankfurt too
+    region: frankfurt
+    # the Postgres driver; the game's own build tools are not needed here
+    buildCommand: npm install --omit=dev --no-audit --no-fund
     startCommand: node server/server.js
     healthCheckPath: /api/health
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
+    # only a change to the server redeploys it: publishing a new version of the
+    # game itself leaves the server — and everyone signed in to it — alone
+    buildFilter:
+      paths:
+        - server/**
+        - src/offer.js
+        - package.json
+        - package-lock.json
+        - render.yaml
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: DATA_FILE
-        value: /data/data.json
+      # Neon's connection string, postgres://…?sslmode=require — typed into Render, never committed
+      - key: DATABASE_URL
+        sync: false
       - key: SITE_URL
         value: https://ibrahimmohammednaji2-bot.github.io/outbreak-zombie-shooter
       # Paddle: "sandbox" to test with fake cards, "production" to take money
       - key: PADDLE_ENV
         value: sandbox
-      # filled in by hand in Render, never committed
+      # filled in by hand in Render, never committed; leave empty until Paddle is set up
       - key: PADDLE_API_KEY
         sync: false
       - key: PADDLE_CLIENT_TOKEN

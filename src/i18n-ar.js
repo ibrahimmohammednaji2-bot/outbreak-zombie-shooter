@@ -130,7 +130,13 @@ const BASE = {
   "Rocket Rescue": "الإنقاذ الصاروخي",
   "Terrible Singing": "الغناء المزعج",
   "Money Ray": "شعاع المال",
-  "Growth Potion": "جرعة التكبير",
+  "Random Machine": "آلة عشوائية",
+  "Laser Turret": "برج الليزر",
+  "Ice Box": "صندوق الجليد",
+  "Zombie Magnet": "مغناطيس الزومبي",
+  "Rocket Box": "صندوق الصواريخ",
+  "Fix-It Station": "محطة التصليح",
+  "BOOM": "بووم",
   "Four Arms": "أربع أذرع",
   "Roll Out": "التدحرج",
   "Super Speed": "السرعة الخارقة",
@@ -146,16 +152,17 @@ const BASE = {
     "يبدأ Z الغناء ويوقفه Z مرة أخرى. أثناء غنائك لا تستطيع الحركة، ويتلقى كل زومبي قريب منك 250 ضررًا في الثانية.",
   "Z fires a money ray. A zombie it hits joins your side and fights for you until the round ends. Each round you get rays for a third of its zombies.":
     "يطلق Z شعاع مال. الزومبي الذي يصيبه ينضم إليك ويقاتل معك حتى تنتهي الجولة. في كل جولة تحصل على أشعة بعدد ثلث زومبياتها.",
-  "You are tiny, so you move slower. Z drinks a potion that makes you huge for 30 seconds: faster, twice the damage and half the damage taken. Once a round.":
-    "أنت صغير جدًا فتتحرك أبطأ. يشرب Z جرعة تجعلك عملاقًا لمدة 30 ثانية: أسرع، وضررك مضاعف، وتتلقى نصف الضرر. مرة واحدة في كل جولة.",
-  "You hold two guns and fire both at once, use two knives at once, and do 50% more damage to everything.":
-    "تحمل سلاحين وتطلق منهما معًا، وتستخدم سكينين معًا، وتُلحق ضررًا أكبر بنسبة 50% بكل شيء.",
+  "Z pulls out a random machine, one of five: a Laser Turret that zaps the nearest zombies for 15 seconds, an Ice Box that freezes every zombie near you for 8 seconds, a Zombie Magnet you throw that pulls the whole horde onto itself and then blows up, a Rocket Box that fires 8 homing rockets, or a Fix-It Station that gives you full health and ammo and halves the damage you take for 12 seconds. A new machine every 20 seconds.":
+    "يُخرج Z آلة عشوائية من خمس آلات: برج ليزر يصعق أقرب الزومبيات لمدة 15 ثانية، أو صندوق جليد يجمّد كل زومبي قريب منك لمدة 8 ثوانٍ، أو مغناطيس زومبي ترميه فيجذب الحشد كله إليه ثم ينفجر، أو صندوق صواريخ يطلق 8 صواريخ موجّهة، أو محطة تصليح تمنحك صحة وذخيرة كاملتين وتخفض الضرر الذي تتلقاه إلى النصف لمدة 12 ثانية. آلة جديدة كل 20 ثانية.",
+  "You hold two guns and left click fires both at once, right click aims, you use two knives at once, and do 50% more damage to everything.":
+    "تحمل سلاحين والنقر الأيسر يطلق منهما معًا، والنقر الأيمن للتصويب، وتستخدم سكينين معًا، وتُلحق ضررًا أكبر بنسبة 50% بكل شيء.",
   "Z curls you into a ball and rolls you for 10 seconds: every zombie you touch dies, and nothing can hurt you. Once a round.":
     "يحوّلك Z إلى كرة تتدحرج لمدة 10 ثوانٍ: يموت كل زومبي تلمسه، ولا يستطيع شيء أن يؤذيك. مرة واحدة في كل جولة.",
   "You move three times as fast as normal.": "تتحرك أسرع من المعتاد بثلاث مرات.",
   "Z throws a fireball that hits as hard as the Arc Repeater. When it hits, you run 50% faster for 10 seconds and the zombies it hit slow to half speed for 10.":
     "يرمي Z كرة نار تضرب بقوة مكرّر آرك. عندما تصيب، تركض أسرع بنسبة 50% لمدة 10 ثوانٍ، ويبطؤ الزومبي الذين أصابتهم إلى نصف سرعتهم لمدة 10 ثوانٍ.",
-  "Your knife is a claw that kills any zombie in one hit, until wave 50.": "سكينك مخلب يقتل أي زومبي بضربة واحدة، حتى الموجة 50.",
+  "Your knife is a claw that does 50 times the damage of a normal knife: one hit kills any zombie up to wave 50.":
+    "سكينك مخلب يُلحق 50 ضعف ضرر السكين العادية: ضربة واحدة تقتل أي زومبي حتى الموجة 50.",
   "Type any power you like and E does it. Unlocked only by the master code.": "اكتب أي قوة تريدها وسينفّذها E. لا يُفتح إلا بالرمز الرئيسي.",
   "CODE ONLY": "بالرمز فقط",
   "UNLOCKED BY THE MASTER CODE": "يُفتح بالرمز الرئيسي",
@@ -187,6 +194,29 @@ const BASE = {
   "YOUR ZOMBIE FRIEND WAS KILLED": "قُتل صديقك الزومبي",
   "CHARACTER BODY": "جسم الشخصية",
   "None": "لا شيء",
+  "DELETE ACCOUNT": "احذف الحساب",
+  "TAP AGAIN TO DELETE FOR GOOD": "اضغط مرة أخرى للحذف نهائيًا",
+  "THIS DELETES THE ACCOUNT AND ITS PROGRESS ON EVERY DEVICE": "هذا يحذف الحساب وتقدّمه على كل الأجهزة",
+  "ACCOUNT DELETED — THE NAME IS FREE AGAIN": "حُذف الحساب — الاسم متاح من جديد",
+  "Saved online: your progress follows you to any device.": "محفوظ على الإنترنت: يتبعك تقدّمك إلى أي جهاز.",
+  "Accounts are kept online: a name belongs to one player in the whole world, and your progress follows you to any device.": "الحسابات محفوظة على الإنترنت: الاسم لشخص واحد فقط في العالم كله، ويتبعك تقدّمك إلى أي جهاز.",
+  "username": "اسم المستخدم",
+  "or use a username": "أو استخدم اسم مستخدم",
+  "Type a username.": "اكتب اسم مستخدم.",
+  "Type a password of at least 6 characters.": "اكتب كلمة مرور من 6 أحرف على الأقل.",
+  "Checking the account… (if nobody has played for a while, the server takes up to a minute to wake)": "جارٍ التحقق من الحساب… (إذا لم يلعب أحد منذ مدة، يحتاج الخادم حتى دقيقة ليستيقظ)",
+  "That name is taken — somebody already has it. Pick another.": "هذا الاسم مأخوذ — يملكه شخص آخر. اختر اسمًا غيره.",
+  "Wrong password for that name.": "كلمة المرور خاطئة لهذا الاسم.",
+  "Could not sign in. Try again.": "تعذّر تسجيل الدخول. حاول مرة أخرى.",
+  "Could not reach the game server. Check the internet and try again.": "تعذّر الوصول إلى خادم اللعبة. تحقّق من الإنترنت وحاول مرة أخرى.",
+  "Too many wrong passwords. Wait ten minutes and try again.": "محاولات خاطئة كثيرة. انتظر عشر دقائق ثم حاول مرة أخرى.",
+  "A name needs at least 3 characters.": "يحتاج الاسم إلى 3 أحرف على الأقل.",
+  "A name can only use letters, numbers, spaces and . _ - @": "يمكن أن يحتوي الاسم على أحرف وأرقام ومسافات و . _ - @ فقط",
+  "A password needs at least 6 characters.": "تحتاج كلمة المرور إلى 6 أحرف على الأقل.",
+  "ACCOUNT CREATED": "تم إنشاء الحساب",
+  "SIGNED IN": "تم تسجيل الدخول",
+  "SIGN IN AGAIN TO KEEP SAVING ONLINE": "سجّل الدخول مرة أخرى لمواصلة الحفظ على الإنترنت",
+  "Deleting the account…": "جارٍ حذف الحساب…",
   "NOT IN THIS VERSION": "غير متوفر في هذه النسخة",
   "The Play Store version has no purchases with money.": "لا توجد مشتريات بالمال في نسخة متجر Play.",
   "EVERYTHING IS FREE": "كل شيء مجاني",
@@ -237,7 +267,6 @@ const BASE = {
   "but why?": "لكن لماذا؟",
   "EXISTING PROFILES": "الملفات الموجودة",
   "DELETE?": "حذف؟",
-  "ACCOUNT CREATED": "تم إنشاء الحساب",
   "WELCOME": "أهلًا بك",
   "SIGN OUT": "تسجيل الخروج",
   "SIGNED IN AS": "مسجّل الدخول باسم",
@@ -596,6 +625,40 @@ const BASE = {
   "Buy the tier below this one first.": "اشترِ المستوى الذي تحته أولًا.",
   "That skin is not sold at that price.": "هذا السكن لا يُباع بهذا السعر.",
   "Paddle refused.": "رفضت شركة الدفع العملية.",
+  // world-wide accounts: the account box, the sign-in panel and what the server can answer
+  "Only saved on this device. Sign in online to keep this name and take it to any device.":
+    "محفوظ على هذا الجهاز فقط. سجّل الدخول على الإنترنت لتحتفظ بهذا الاسم وتأخذه إلى أي جهاز.",
+  "SIGN IN ONLINE": "سجّل الدخول على الإنترنت",
+  "DELETING…": "جارٍ الحذف…",
+  "THIS DELETES THE ONLINE ACCOUNT AND ITS PROGRESS FOR GOOD": "هذا يحذف الحساب على الإنترنت وتقدّمه نهائيًا",
+  "LOADED YOUR NEWER PROGRESS FROM YOUR OTHER DEVICE": "تم تحميل تقدّمك الأحدث من جهازك الآخر",
+  "OPENED THE PROFILE SAVED ON THIS DEVICE — THAT NAME CANNOT GO ONLINE":
+    "فُتح الملف المحفوظ على هذا الجهاز — لا يمكن لهذا الاسم أن يكون على الإنترنت",
+  "COULD NOT DELETE THE ACCOUNT": "تعذّر حذف الحساب",
+  "Still checking the account… (if nobody has played for a while, the server takes up to a minute to wake)":
+    "ما زال التحقق من الحساب جاريًا… (إذا لم يلعب أحد منذ مدة، يحتاج الخادم إلى دقيقة ليستيقظ)",
+  "Accounts are kept online: a name belongs to one player in the whole world, and your progress follows you to any device. A new name makes a new account; a password needs at least 6 characters.":
+    "الحسابات محفوظة على الإنترنت: كل اسم للاعب واحد في العالم كله، وتقدّمك يتبعك إلى أي جهاز. الاسم الجديد يُنشئ حسابًا جديدًا، وكلمة المرور تحتاج 6 أحرف على الأقل.",
+  "This device has a profile with that name and a different password. Type that profile's password to put it online, or pick another name.":
+    "على هذا الجهاز ملف بهذا الاسم وبكلمة مرور مختلفة. اكتب كلمة مرور ذلك الملف لتضعه على الإنترنت، أو اختر اسمًا آخر.",
+  "This device already has a different profile with that name. Pick another name.": "على هذا الجهاز ملف آخر بهذا الاسم. اختر اسمًا آخر.",
+  "A name needs at least 2 characters.": "يحتاج الاسم إلى حرفين على الأقل.",
+  "A name can have at most 64 characters.": "لا يمكن أن يزيد الاسم على 64 حرفًا.",
+  "A name can only use letters, numbers, spaces and . _ - @ + '": "يمكن أن يحتوي الاسم على الحروف والأرقام والمسافات و . _ - @ + ' فقط",
+  "Too many new accounts from here. Try again in an hour.": "حسابات جديدة كثيرة من هنا. حاول مرة أخرى بعد ساعة.",
+  "The game server is full right now. Try again later.": "خادم اللعبة ممتلئ الآن. حاول لاحقًا.",
+  "The game server is full right now.": "خادم اللعبة ممتلئ الآن.",
+  "The game server could not save just now. Try again in a minute.": "تعذّر على خادم اللعبة الحفظ الآن. حاول مرة أخرى بعد دقيقة.",
+  "The game server could not delete it just now. Try again in a minute.": "تعذّر على خادم اللعبة الحذف الآن. حاول مرة أخرى بعد دقيقة.",
+  "The game server could not save just now. It will try again.": "تعذّر على خادم اللعبة الحفظ الآن. سيحاول مرة أخرى.",
+  "The game server has no database set up yet, so accounts are switched off.": "لم تُجهَّز قاعدة بيانات لخادم اللعبة بعد، لذا الحسابات متوقفة.",
+  "That password is too long.": "كلمة المرور هذه طويلة جدًا.",
+  "That save is too big.": "هذا الحفظ كبير جدًا.",
+  "That is not a save.": "هذا ليس حفظًا صالحًا.",
+  "Server error.": "خطأ في الخادم.",
+  "That is too big.": "هذا كبير جدًا.",
+  "That is not a request this server understands.": "هذا طلب لا يفهمه الخادم.",
+  "Bad request.": "طلب غير صالح.",
 };
 
 export const AR_EXACT = { ...generatedNames(), ...BASE };
@@ -603,6 +666,10 @@ export const AR_EXACT = { ...generatedNames(), ...BASE };
 export const AR_PATTERNS = [
   // the Special OP readouts: "ICE CREAM RAY · 3 LEFT", "GROWTH POTION · 22s"
   ["{#} MONEY RAYS LEFT", "{} أشعة مال متبقية"],
+  ["NEXT MACHINE IN {#}s", "الآلة التالية بعد {} ث"],
+  // the sign-in panel's profile list, which only ever removes this device's copy
+  ["Tap again to remove {} and everything saved under it from this device. This cannot be undone.", "اضغط مرة أخرى لإزالة {} وكل ما حُفظ باسمه من هذا الجهاز. لا يمكن التراجع عن ذلك."],
+  ["{} removed from this device. To delete the online account itself, sign in to it and delete it here.", "أُزيل {} من هذا الجهاز. لحذف الحساب على الإنترنت نفسه، سجّل الدخول إليه واحذفه من هنا."],
   ["{#} LEFT", "{} متبقية"],
   ["{#}s", "{} ث"],
   // waves and the HUD
