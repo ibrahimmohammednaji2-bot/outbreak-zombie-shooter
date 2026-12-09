@@ -141,11 +141,11 @@ function notSellable() {
  * item.
  */
 const CATALOGUE = {
-  // ── skins, by rarity ──
-  special: { fils: 1000, name: "Special skin", grant: { entitlement: "rarity:special" } },
-  op: { fils: 2000, name: "OP skin", grant: { entitlement: "rarity:op" } },
-  // the eleven with powers of their own; the Custom one is never sold
-  specialop: { fils: 10000, name: "Special OP skin", grant: { entitlement: "rarity:specialop" } },
+  // ── skins, by rarity: 25, 50 and 250 AED, the same as RARITIES in src/skins.js ──
+  special: { fils: 2500, name: "Special skin", grant: { entitlement: "rarity:special" } },
+  op: { fils: 5000, name: "OP skin", grant: { entitlement: "rarity:op" } },
+  // the hundred with powers of their own; the Custom one is never sold
+  specialop: { fils: 25000, name: "Special OP skin", grant: { entitlement: "rarity:specialop" } },
 
   // ── coins ──
   "coins:c1": { fils: 100, name: "10 coins", grant: { coins: 10 } },
@@ -229,7 +229,7 @@ function prerequisite(item) {
  * the Special price by sending its id. The Special OP "custom" skin has no
  * number, so it can never be bought — the master code is the only way to it.
  */
-const SKIN_COUNT = { special: 20, op: 20, specialop: 11 };
+const SKIN_COUNT = { special: 100, op: 100, specialop: 100 };
 const isSkinItem = (item) => Object.hasOwn(SKIN_COUNT, String(item));
 const SKIN_ID = /^(special|op|specialop)-([0-9]{1,2})$/;
 function validSkinFor(item, skinId) {

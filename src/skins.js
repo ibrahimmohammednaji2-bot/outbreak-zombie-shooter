@@ -17,6 +17,7 @@ import { readSave, writeSave, restoreLast } from "./account.js";
 import { offerOfTheDay, namedDealIndex, bogoReward } from "./shop.js";
 import { aedToday } from "./offer.js";
 import { FREE_FOR_EVERYONE } from "./free.js";
+import { KIT_HEROES, kitAbility, HERO_Z } from "./kit-heroes.js";
 
 export const RARITIES = [
   { id: "common", label: "COMMON", colour: "#9aa0a6", cost: 50, currency: "coins", sat: 0.16, light: 0.4 },
@@ -24,9 +25,10 @@ export const RARITIES = [
   { id: "rare", label: "RARE", colour: "#4aa3ff", cost: 250, currency: "coins", sat: 0.46, light: 0.42 },
   { id: "epic", label: "EPIC", colour: "#b46bff", cost: 500, currency: "coins", sat: 0.58, light: 0.44 },
   { id: "legendary", label: "LEGENDARY", colour: "#ffa63d", cost: 1000, currency: "coins", sat: 0.7, light: 0.48 },
-  { id: "special", label: "SPECIAL", colour: "#ff5fd2", cost: 10, currency: "aed", sat: 0.82, light: 0.52 },
-  { id: "op", label: "OP", colour: "#ff3b3b", cost: 20, currency: "aed", sat: 0.95, light: 0.55 },
-  { id: "specialop", label: "SPECIAL OP", colour: "#38e8ff", cost: 100, currency: "aed", sat: 1, light: 0.55 },
+  // the money rarities: the price the payment server charges is CATALOGUE in server/server.js — keep the two the same
+  { id: "special", label: "SPECIAL", colour: "#ff5fd2", cost: 25, currency: "aed", sat: 0.82, light: 0.52 },
+  { id: "op", label: "OP", colour: "#ff3b3b", cost: 50, currency: "aed", sat: 0.95, light: 0.55 },
+  { id: "specialop", label: "SPECIAL OP", colour: "#38e8ff", cost: 250, currency: "aed", sat: 1, light: 0.55 },
 ];
 
 export const rarityOf = (id) => RARITIES.find((r) => r.id === id) ?? RARITIES[0];
@@ -90,9 +92,14 @@ const EFFECT_POOLS = {
 // how many effects a rarity's powers combine
 const COMBINE = { common: 2, uncommon: 2, rare: 2, epic: 2, legendary: 3, special: 3, op: 3 };
 
-// 20 × 10 = 200 names, more than the 140 skins need
+// 20 × 35 = 700 names, one for each of the seven hundred generated skins
 const PW_A = ["Surge", "Pulse", "Rush", "Veil", "Bulwark", "Cinder", "Frost", "Echo", "Rift", "Vault", "Ward", "Hunger", "Sable", "Tempest", "Halo", "Ash", "Kindle", "Umbra", "Torrent", "Zenith"];
-const PW_B = ["Protocol", "Doctrine", "Reflex", "Cascade", "Instinct", "Gambit", "Overdrive", "Resolve", "Bloom", "Cycle"];
+const PW_B = [
+  "Protocol", "Doctrine", "Reflex", "Cascade", "Instinct", "Gambit", "Overdrive", "Resolve", "Bloom", "Cycle",
+  "Spark", "Shroud", "Engine", "Verdict", "Tide", "Anthem", "Lantern", "Oath", "Storm", "Pact",
+  "Rally", "Ember", "Signal", "Fortress", "Hymn", "Strike", "Current", "Crown", "Grasp", "Wake",
+  "Mantle", "Charge", "Spiral", "Bastion", "Requiem",
+];
 
 /** Every combination of `size` effects a pool can make, in a fixed order. */
 function combosOf(pool, size) {
@@ -123,18 +130,25 @@ function buildPart(effect, tier) {
 
 function makePower(index, rarityIndex, slot) {
   const rarity = RARITIES[rarityIndex].id;
-  const combos = combosOf(EFFECT_POOLS[rarity], COMBINE[rarity]);
+  const pool = EFFECT_POOLS[rarity];
 
-  // Walk the pool's combinations from a slot-dependent start until one nobody
-  // else has is found. Each pool is sized so this always lands.
+  /*
+   * Walk the pool's combinations from a slot-dependent start until one nobody
+   * else has is found. A hundred skins a rarity is more than a small pool has
+   * pairs — eight Common effects make only twenty-eight — so once a size is
+   * used up the walk goes on to combinations one effect bigger, and then two.
+   */
   let chosen = null;
-  for (let n = 0; n < combos.length; n++) {
-    const cand = combos[(slot * 7 + n) % combos.length];
-    if (takenCombos.has(comboKey(cand))) continue;
-    chosen = cand;
-    break;
+  for (let size = COMBINE[rarity]; size <= Math.min(pool.length, COMBINE[rarity] + 2) && !chosen; size++) {
+    const combos = combosOf(pool, size);
+    for (let n = 0; n < combos.length; n++) {
+      const cand = combos[(slot * 7 + n) % combos.length];
+      if (takenCombos.has(comboKey(cand))) continue;
+      chosen = cand;
+      break;
+    }
   }
-  chosen ??= combos[slot % combos.length]; // should never happen; stay standing
+  chosen ??= combosOf(pool, COMBINE[rarity])[slot % pool.length]; // should never happen; stay standing
   takenCombos.add(comboKey(chosen));
 
   const tier = rarityIndex * 2.2 + (slot % 5) * 0.6; // 0..~16, drives the numbers
@@ -201,20 +215,59 @@ function rngFrom(seed) {
 
 /* ── the catalogue ───────────────────────────────────────────── */
 
+/*
+ * A hundred skins in every rarity. The first twenty of each are the ones the
+ * game has always had — same ids, names, colours and powers, so nothing anyone
+ * owns changes. The other eighty reuse the rarity's twenty names with other
+ * roles after them, never the same name twice, in shifted shades of its colours.
+ */
+export const PER_RARITY = 100;
+const SUFFIX_WORDS = SUFFIX.filter(Boolean);
+const usedNames = new Set();
+
+function skinName(r, ri, i) {
+  const p = i % 20;
+  const k = Math.floor(i / 20);
+  if (k === 0) {
+    const suffix = SUFFIX[(i * 7 + ri) % SUFFIX.length];
+    return `${PREFIX[r.id][p]}${suffix ? " " + suffix : ""}`;
+  }
+  for (let n = 0; n < SUFFIX_WORDS.length; n++) {
+    const name = `${PREFIX[r.id][p]} ${SUFFIX_WORDS[(p * 7 + ri + k * 5 + n) % SUFFIX_WORDS.length]}`;
+    if (!usedNames.has(name)) return name;
+  }
+  return `${PREFIX[r.id][p]} ${k}`; // more than the words can name: should never happen
+}
+
 function build() {
   const out = [];
-  let index = 0;
-  RARITIES.filter((r) => r.id !== "specialop").forEach((r, ri) => {
-    const rnd = rngFrom(1000 + ri * 977);
-    for (let i = 0; i < 20; i++, index++) {
-      const hue = (i * 360) / 20 + ri * 13;
-      const primary = hslHex(hue, r.sat, r.light);
-      const secondary = hslHex((hue + 22) % 360, r.sat * 0.75, r.light * 0.68);
-      const accent = hslHex((hue + 190) % 360, Math.min(1, r.sat + 0.2), Math.min(0.72, r.light + 0.2));
+  const generated = RARITIES.filter((r) => r.id !== "specialop");
+  /*
+   * Two passes: every rarity's first twenty, in the order they were always
+   * made, then the rest. Making Common's eighty new ones before Uncommon's
+   * first twenty would let them take combinations those twenty have always
+   * had, and change powers people already own.
+   */
+  const order = [];
+  for (const [from, to] of [[0, 20], [20, PER_RARITY]]) generated.forEach((r, ri) => {
+    for (let i = from; i < to; i++) order.push([r, ri, i]);
+  });
+  for (const [r, ri, i] of order) {
+    // the power's name: the first twenty of each where they always were, the rest after
+    const index = i < 20 ? ri * 20 + i : generated.length * 20 + ri * (PER_RARITY - 20) + (i - 20);
+    {
+      const k = Math.floor(i / 20);
+      const hue = ((i % 20) * 360) / 20 + ri * 13 + k * 9;
+      // each later set of twenty a shade lighter or darker than the first
+      const shade = [1, 1.12, 0.86, 1.22, 0.76][k] ?? 1;
+      const light = Math.min(0.8, r.light * shade);
+      const primary = hslHex(hue % 360, r.sat, light);
+      const secondary = hslHex((hue + 22) % 360, r.sat * 0.75, light * 0.68);
+      const accent = hslHex((hue + 190) % 360, Math.min(1, r.sat + 0.2), Math.min(0.72, light + 0.2));
       const tone = SKIN_TONES[(i + ri) % SKIN_TONES.length];
 
-      const suffix = SUFFIX[(i * 7 + ri) % SUFFIX.length];
-      const name = `${PREFIX[r.id][i]}${suffix ? " " + suffix : ""}`;
+      const name = skinName(r, ri, i);
+      usedNames.add(name);
 
       out.push({
         id: `${r.id}-${i}`,
@@ -229,9 +282,12 @@ function build() {
         power: makePower(index, ri, i),
         glow: ri >= 4 ? hslHex(hue, r.sat, 0.12 + (ri - 4) * 0.05) : 0,
         free: ri === 0 && i === 0, // the Recruit you start with
+        order: ri * PER_RARITY + i,
       });
     }
-  });
+  }
+  // and shown rarity by rarity, in number order
+  out.sort((a, b) => a.order - b.order);
   return [...out, ...buildHeroes()];
 }
 
@@ -265,68 +321,129 @@ const HEROES = [
   {
     hero: "sponge", costume: "sponge", look: { glove: null, sleeve: 0.28, trousers: 0.3 }, name: "Squishy Sponge", skin: 0xf2df4b, primary: 0xf4f4f4, secondary: 0x7a4a24, accent: 0xd8342c, gear: [],
     ability: { name: "Squishy", z: false, text: "Takes 50% less damage from everything." },
-    power: fixedPower("Bubble Barrier", [["shield", 0, 25], ["blast", 5000, 0], ["regen", 50, 25], ["thorns", 1000, 25]]),
+    power: fixedPower("Bubble Barrier", [["shield", 0, 30], ["blast", 20000, 0], ["regen", 120, 30], ["thorns", 6000, 30], ["armour", 0.95, 30]]),
   },
   {
     hero: "starfish", costume: "starfish", look: { glove: null, sleeve: 0, trousers: 0.45 }, name: "Starfish Pal", skin: 0xf59ab8, primary: 0xf59ab8, secondary: 0x8fd46b, accent: 0xff7fb0, gear: [],
-    ability: { name: "Ice Cream Ray", z: true, text: "Z fires an ice cream ray that hits as hard as the Arc Repeater. One ray per press — holding Z does not keep firing." },
-    power: fixedPower("Belly Flop", [["blast", 8000, 0], ["freeze", 0, 15], ["damage", 5, 25], ["vamp", 50, 25]]),
+    ability: { name: "Ice Cream Ray", z: true, text: "Z fires an ice cream ray that hits five times as hard as the Arc Repeater and blows up over twice the space. One ray per press — holding Z does not keep firing." },
+    power: fixedPower("Belly Flop", [["blast", 25000, 0], ["freeze", 0, 30], ["damage", 8, 30], ["vamp", 400, 30], ["shock", 10000, 0]]),
   },
   {
     hero: "squirrel", costume: "squirrel", look: { glove: 0xf2f2f2 }, name: "Space Squirrel", skin: 0xa8743f, primary: 0xf2f2f2, secondary: 0xe6e6e6, accent: 0xc88be0, gear: [],
     ability: { name: "Rocket Rescue", z: false, text: "When a hit would leave you on 1 health, you blast up into the sky and come crashing back down in an explosion. Once a round." },
-    power: fixedPower("Karate Chop", [["damage", 6, 25], ["sprint", 3, 25], ["frenzy", 3, 25], ["shield", 0, 10]]),
+    power: fixedPower("Karate Chop", [["damage", 10, 30], ["sprint", 3, 30], ["frenzy", 5, 30], ["shield", 0, 20], ["steady", 0, 45]]),
   },
   {
     hero: "squid", costume: "squid", look: { glove: null, sleeve: 0.3 }, name: "Grumpy Squid", skin: 0x8fd0c0, primary: 0xb0733d, secondary: 0x8fd0c0, accent: 0x8fd0c0, gear: [],
-    ability: { name: "Terrible Singing", z: true, text: "Z starts you singing and Z again stops. While you sing you cannot move, and every zombie near you takes 250 damage a second." },
-    power: fixedPower("Clarinet Solo", [["freeze", 0, 25], ["blast", 5000, 0], ["points", 0, 40], ["armour", 0.8, 25]]),
+    ability: { name: "Terrible Singing", z: true, text: "Z starts you singing and Z again stops. While you sing you cannot move, and every zombie within 12 metres of you takes 3000 damage a second." },
+    power: fixedPower("Clarinet Solo", [["freeze", 0, 40], ["blast", 20000, 0], ["points", 0, 90], ["armour", 0.95, 40], ["slowfield", 0.02, 40]]),
   },
   {
     hero: "crab", costume: "crab", look: { glove: null, sleeve: 0.35 }, name: "Money Crab", skin: 0xd8382e, primary: 0x6eb6e8, secondary: 0x5c3b25, accent: 0xffd23a, gear: [],
-    ability: { name: "Money Ray", z: true, text: "Z fires a money ray. A zombie it hits joins your side and fights for you until the round ends. Each round you get rays for a third of its zombies." },
-    power: fixedPower("Jackpot", [["points", 0, 60], ["refill", 0, 0], ["ammo", 0, 40], ["vamp", 150, 40], ["damage", 3, 40]]),
+    ability: { name: "Money Ray", z: true, text: "Z fires a money ray. A zombie it hits joins your side and fights for you until the round ends, and every blow it lands kills. Each round you get a ray for every zombie in it." },
+    power: fixedPower("Jackpot", [["points", 0, 120], ["refill", 0, 0], ["ammo", 0, 90], ["vamp", 400, 60], ["damage", 6, 60]]),
   },
   {
     hero: "tiny", costume: "tiny", look: { glove: null }, name: "Tiny Genius", skin: 0x3aa356, primary: 0x2c8a46, secondary: 0x1c5a2c, accent: 0xe0352b, gear: [],
-    ability: { name: "Random Machine", z: true, text: "Z pulls out a random machine, one of five: a Laser Turret that zaps the nearest zombies for 15 seconds, an Ice Box that freezes every zombie near you for 8 seconds, a Zombie Magnet you throw that pulls the whole horde onto itself and then blows up, a Rocket Box that fires 8 homing rockets, or a Fix-It Station that gives you full health and ammo and halves the damage you take for 12 seconds. A new machine every 20 seconds." },
-    power: fixedPower("Evil Plan", [["cloak", 0, 30], ["decoy", 0, 30], ["damage", 5, 30], ["shield", 0, 10]]),
+    ability: { name: "Random Machine", z: true, text: "Z pulls out a random machine, one of five: a Laser Turret that zaps the nearest zombies for 15 seconds, an Ice Box that freezes every zombie near you for 8 seconds, a Zombie Magnet you throw that pulls the whole horde onto itself and then blows up, a Rocket Box that fires 8 homing rockets, or a Fix-It Station that gives you full health and ammo and halves the damage you take for 12 seconds. A new machine every 8 seconds." },
+    power: fixedPower("Evil Plan", [["cloak", 0, 45], ["decoy", 0, 45], ["damage", 8, 45], ["shield", 0, 20], ["nuke", 400, 0]]),
   },
   {
     hero: "quad", costume: "quad", look: { glove: null, sleeve: 0 }, name: "Quad Brawler", skin: 0xc8352e, primary: 0x1d1d1d, secondary: 0x1d1d1d, accent: 0xffe14a, gear: [],
     ability: { name: "Four Arms", z: false, text: "You hold two guns and left click fires both at once, right click aims, you use two knives at once, and do 50% more damage to everything." },
-    power: fixedPower("Ground Pound", [["blast", 8000, 0], ["armour", 0.9, 30], ["damage", 4, 30], ["frenzy", 2, 30]]),
+    power: fixedPower("Ground Pound", [["blast", 30000, 0], ["armour", 0.95, 40], ["damage", 8, 40], ["frenzy", 4, 40], ["shock", 10000, 0]]),
   },
   {
     hero: "cannon", costume: "cannon", look: { glove: null }, name: "Cannonball", skin: 0xf1e9d4, primary: 0xf3c74a, secondary: 0x2b2b2b, accent: 0x8fd23a, gear: [],
-    ability: { name: "Roll Out", z: true, text: "Z curls you into a ball and rolls you for 10 seconds: every zombie you touch dies, and nothing can hurt you. Once a round." },
-    power: fixedPower("Armour Up", [["shield", 0, 20], ["armour", 0.9, 30], ["thorns", 3000, 30], ["blast", 4000, 0]]),
+    ability: { name: "Roll Out", z: true, text: "Z curls you into a ball and rolls you for 15 seconds: every zombie you touch dies, and nothing can hurt you. Ready again 25 seconds after." },
+    power: fixedPower("Armour Up", [["shield", 0, 40], ["armour", 0.95, 45], ["thorns", 8000, 45], ["blast", 15000, 0], ["sprint", 2.5, 30]]),
   },
   {
     hero: "blur", costume: "blur", look: { glove: 0x161616 }, name: "Blur", skin: 0x1c2c5e, primary: 0x161616, secondary: 0x161616, accent: 0x6ef06e, gear: [],
     ability: { name: "Super Speed", z: false, text: "You move three times as fast as normal." },
-    power: fixedPower("Time Blur", [["slowfield", 0.05, 30], ["frenzy", 5, 30], ["steady", 0, 30], ["damage", 3, 30]]),
+    power: fixedPower("Time Blur", [["slowfield", 0.02, 45], ["frenzy", 8, 45], ["steady", 0, 60], ["damage", 6, 45], ["sprint", 3, 45]]),
   },
   {
     hero: "flame", costume: "flame", look: { glove: null, sleeve: 0 }, name: "Flame Head", skin: 0xff6b1c, primary: 0xc33a1c, secondary: 0x5c1d0c, accent: 0xffd64a, glow: 0x4a1600, gear: [],
-    ability: { name: "Fireball", z: true, text: "Z throws a fireball that hits as hard as the Arc Repeater. When it hits, you run 50% faster for 10 seconds and the zombies it hit slow to half speed for 10." },
-    power: fixedPower("Supernova", [["nuke", 400, 0], ["damage", 4, 25], ["thorns", 2000, 25], ["shield", 0, 10]]),
+    ability: { name: "Fireball", z: true, text: "Z throws a fireball that hits five times as hard as the Arc Repeater over twice the space. When it hits, you run twice as fast for 10 seconds and the zombies it hit are frozen solid for 10." },
+    power: fixedPower("Supernova", [["nuke", 400, 0], ["damage", 8, 35], ["thorns", 6000, 35], ["shield", 0, 20], ["vamp", 300, 35]]),
   },
   {
     hero: "claw", costume: "claw", look: { glove: null, sleeve: 0 }, name: "Claw Tiger", skin: 0xf08c2c, primary: 0xf6f6f6, secondary: 0x2a2a2a, accent: 0x2a2a2a, gear: [],
     ability: { name: "Claws", z: false, text: "Your knife is a claw that does 50 times the damage of a normal knife: one hit kills any zombie up to wave 50." },
-    power: fixedPower("Rampage", [["vamp", 150, 30], ["damage", 5, 30], ["sprint", 2.5, 30], ["armour", 0.8, 30]]),
+    power: fixedPower("Rampage", [["vamp", 400, 40], ["damage", 10, 40], ["sprint", 3, 40], ["armour", 0.9, 40], ["frenzy", 4, 40]]),
   },
 ];
 
+/*
+ * The E powers of the eighty-nine built from parts (src/kit-heroes.js): the
+ * effect each character is known for, and four more at Special OP strength —
+ * overpowered on purpose, the top of the game — drawn so that no two skins in
+ * the whole game share a combination, the eleven above included.
+ */
+const KIT_POOL = ["blast", "shield", "freeze", "damage", "frenzy", "armour", "vamp", "thorns", "regen", "sprint", "slowfield", "cloak", "decoy", "ammo", "steady", "points", "shock", "heal"];
+const KIT_STRONG = {
+  blast: [20000, 0], shield: [0, 25], freeze: [0, 25], damage: [7, 35], frenzy: [4, 35], armour: [0.95, 35],
+  vamp: [300, 35], thorns: [5000, 35], regen: [100, 30], sprint: [3, 30], slowfield: [0.03, 35], cloak: [0, 35],
+  decoy: [0, 35], ammo: [0, 60], steady: [0, 45], points: [0, 60], shock: [8000, 0], heal: [5000, 0],
+  refill: [0, 0], nuke: [400, 0],
+};
+const heroCombos = new Set(HEROES.map((h) => h.power.parts.map((p) => p.effect).sort().join("+")));
+function kitPower(i, name, sig) {
+  const rest = combosOf(KIT_POOL.filter((e) => e !== sig), 4);
+  let pick = null;
+  for (let k = 0; k < rest.length && !pick; k++) {
+    const c = rest[(i * 61 + k) % rest.length];
+    const key = [sig, ...c].sort().join("+");
+    if (!heroCombos.has(key)) {
+      heroCombos.add(key);
+      pick = c;
+    }
+  }
+  // a little different from one character to the next, never weaker than Special OP
+  const f = [1, 1.1, 1.2, 0.9, 1.15][i % 5];
+  const list = [sig, ...pick].map((e) => {
+    const [amount, dur] = KIT_STRONG[e];
+    const a = e === "armour" ? Math.min(0.95, amount) : e === "slowfield" ? amount : e === "nuke" ? amount : Math.round(amount * f * 100) / 100;
+    return [e, a, dur ? Math.round(dur * (0.9 + (i % 3) * 0.1)) : 0];
+  });
+  return fixedPower(name, list);
+}
+
 function buildHeroes() {
-  const out = HEROES.map((h, i) => ({
-    id: `specialop-${i}`,
-    rarity: "specialop",
-    glow: h.glow ?? 0x103040,
-    free: false,
-    ...h,
-  }));
+  const out = HEROES.map((h, i) => {
+    const kit = HERO_Z[h.hero];
+    return {
+      id: `specialop-${i}`,
+      rarity: "specialop",
+      glow: h.glow ?? 0x103040,
+      free: false,
+      ...h,
+      // what it always was, and now a Z on top
+      ...(kit ? { kit, ability: { name: kit.name, z: true, text: `${h.ability.text} · ${kitAbility(kit).text}` } } : {}),
+    };
+  });
+  // and the other eighty-nine, ids specialop-11 to specialop-99
+  KIT_HEROES.forEach((k, j) => {
+    out.push({
+      id: `specialop-${HEROES.length + j}`,
+      rarity: "specialop",
+      hero: "kit",
+      kit: k.kit,
+      costume: k.costume,
+      look: { glove: null, sleeve: 0 },
+      name: k.name,
+      skin: k.colours[0],
+      primary: k.colours[1],
+      secondary: k.colours[2],
+      accent: k.colours[3],
+      glow: 0x103040,
+      gear: [],
+      free: false,
+      ability: kitAbility(k.kit),
+      power: kitPower(j, k.power[0], k.power[1]),
+    });
+  });
   /*
    * Custom: the only skin money cannot buy. Its E power is read out of
    * whatever you typed, every time it is asked for, so changing the words

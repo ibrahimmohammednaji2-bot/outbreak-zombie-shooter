@@ -84,6 +84,16 @@ function search(s, depth) {
       return holes[i - 1] ?? m[i] ?? "";
     });
   }
+  /*
+   * A line of parts first — "Z: fires 7 beams in a fan, 12× each · nothing
+   * can hurt you for 4 seconds" — before any comma inside one of the parts is
+   * taken for a list and cuts the line in the wrong place.
+   */
+  if (s.includes(" · ")) {
+    const pieces = s.split(" · ");
+    const out = pieces.map((p) => translate(p, depth + 1));
+    if (out.some((x) => x !== null)) return pieces.map((p, i) => out[i] ?? p).join(" · ");
+  }
   // a list: "a, b and c" — every part must be known, or it is not this. A part
   // may hold a comma of its own ("kills every zombie on the map, for 400
   // points"), so neighbouring pieces are tried joined back together as well

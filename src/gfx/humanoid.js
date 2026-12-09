@@ -30,6 +30,7 @@
 
 import * as THREE from "three";
 import { COSTUMES } from "./costumes.js";
+import { buildKit } from "./kit-costume.js";
 
 /* ═══════════════════════════ the skeleton ═══════════════════════════ */
 
@@ -1942,7 +1943,9 @@ export function dressGear(rig, skin) {
    * Its pieces are placed where they sit on a person in the rest pose, so
    * `put` takes the bone's own rest position off before adding them.
    */
-  const costume = skin.costume && COSTUMES[skin.costume];
+  // a hand-made costume by name, or a recipe for one built from parts (kit-costume.js)
+  const costume =
+    skin.costume && (typeof skin.costume === "object" ? (api) => buildKit(skin.costume, skin, api) : COSTUMES[skin.costume]);
   if (costume) {
     costume({
       put(bone, mesh, at) {

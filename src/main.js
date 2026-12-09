@@ -7059,6 +7059,8 @@ function killZombie(z) {
   if (z.dying > 0) return;
   if (Math.random() < 0.55) sfx.zombieDeath(new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1.4, z.group.position.z), z.persona?.seed / 100);
   if (powerActive("vamp")) player.hp = Math.min(player.maxHp, player.hp + powerAmount("vamp"));
+  // a kit that feeds on every kill
+  if (kitIs("vampire") && player.alive) player.hp = Math.min(player.maxHp, player.hp + kitPass().h);
   z.dying = 0.001;
   addPoints(z.knifed ? PTS_KNIFE_KILL : PTS_KILL);
   // A Reviver is only down. It pays out — the kill, the drop, the ammo —
@@ -7351,8 +7353,8 @@ const heroKey = () => skinById(wallet.equipped).hero ?? null;
 const isHero = (k) => heroKey() === k;
 const heroAbility = () => skinById(wallet.equipped).ability ?? null;
 
-const SING_RANGE = 7; // Grumpy Squid: how far the song carries
-const SING_DPS = 250;
+const SING_RANGE = 12; // Grumpy Squid: how far the song carries
+const SING_DPS = 3000;
 // a clarinet's worth of notes, picked at random: it is not meant to be a tune
 const SING_NOTES = [262, 294, 311, 349, 392, 415, 466, 523];
 const ROLL_REACH = 2.2; // Cannonball: how close counts as rolled into
@@ -7374,6 +7376,10 @@ const hero = {
   hasteUntil: 0, // Flame Head, after a fireball lands
   zAt: -1, // the last Z, so a ray cannot be held down
   rollView: null, // the view to go back to when the roll ends
+  kitReadyAt: 0, // the kit powers: when Z works again,
+  kitTimers: {}, // until when each timed move is running (several can be at once),
+  kitVals: {}, // the numbers it was started with,
+  kitSkin: null, // and for which skin — change skin and they stop
 };
 
 // Tiny Genius's machines on the ground, and the rockets the Rocket Box has in the air
@@ -7382,6 +7388,18 @@ const machineRockets = [];
 
 const rollingActive = () => isHero("cannon") && game.time < hero.rollUntil;
 
+/*
+ * Every Special OP skin with a kit (src/kit-heroes.js — the eighty-nine, and
+ * five of the hand-made eleven): kitOf() is it, kitIs() asks after its
+ * always-on part, and kitOn()/kitVal() whether one of its timed moves is
+ * running and with what numbers.
+ */
+const kitOf = () => skinById(wallet.equipped).kit ?? null;
+const kitPass = () => kitOf()?.passive ?? null;
+const kitIs = (kind) => kitPass()?.kind === kind;
+const kitOn = (kind) => hero.kitSkin === wallet.equipped && (hero.kitTimers[kind] ?? 0) > game.time;
+const kitVal = (kind) => hero.kitVals[kind];
+
 /** How much faster or slower than normal you move. Singing, not at all. */
 function heroSpeed() {
   const k = heroKey();
@@ -7389,28 +7407,48 @@ function heroSpeed() {
   let m = 1;
   if (k === "blur") m *= 3;
   if (rollingActive()) m *= 2.2;
-  if (game.time < hero.hasteUntil) m *= 1.5;
+  if (game.time < hero.hasteUntil) m *= 2;
+  if (kitIs("speed")) m *= kitPass().s;
+  if (kitOn("dash")) m *= kitVal("dash").s;
+  if (kitOn("rage")) m *= kitVal("rage").s;
+  if (kitOn("giant")) m *= 1.25;
   return m;
 }
 
-/** How much harder every hit you land is: Quad Brawler, always. */
-const heroDamage = () => (isHero("quad") ? 1.5 : 1);
+/** How much harder every hit you land is: Quad Brawler, always; a kit's strength, its giant, its rage. */
+function heroDamage() {
+  let m = isHero("quad") ? 1.5 : 1;
+  if (kitIs("strong")) m *= kitPass().d;
+  if (kitOn("giant")) m *= kitVal("giant").d;
+  if (kitOn("rage")) m *= kitVal("rage").d;
+  return m;
+}
 
-/** How much of a hit gets through: Squishy Sponge always, beside a Fix-It Station for its 12 seconds. */
-const heroTaken = () => (isHero("sponge") ? 0.5 : 1) * (isHero("tiny") && game.time < hero.fixUntil ? 0.5 : 1);
+/** How much of a hit gets through: Squishy Sponge always, beside a Fix-It Station for its 12 seconds, and the kits. */
+function heroTaken() {
+  let m = (isHero("sponge") ? 0.5 : 1) * (game.time < hero.fixUntil ? 0.5 : 1);
+  if (kitIs("tough")) m *= 1 - kitPass().pct / 100;
+  if (kitOn("giant")) m *= 0.5;
+  if (kitOn("heal")) m *= 1 - kitVal("heal").pct / 100;
+  return m;
+}
 
-/** Nothing gets through at all: rolling, or up in the air on a Rocket Rescue. */
-const heroUntouchable = () => rollingActive() || hero.flying;
+/** Nothing gets through at all: rolling, up in the air on a Rocket Rescue, charging, shielded or spinning. */
+const heroUntouchable = () => rollingActive() || hero.flying || kitOn("dash") || kitOn("shield") || kitOn("spin");
+
+/** How tall you stand, against normal: a giant stands half as tall again. */
+const heroHeight = () => (kitOn("giant") ? 1.55 : 1);
 
 /*
  * The knife. On its own it takes exactly N hits on wave N. Claw Tiger's claw
  * hits fifty times as hard — one hit all the way to wave 50, and only two by
  * wave 100, where it used to fall off a cliff to fifty-one hits at wave 51.
- * Quad Brawler cuts with two.
+ * Quad Brawler cuts with two; a kit's knife by its own number.
  */
 const CLAW_KNIFE = 50;
 function knifeDamage(z) {
-  return (z.maxHp / game.wave) * (isHero("claw") ? CLAW_KNIFE : isHero("quad") ? 2 : 1);
+  const k = isHero("claw") ? CLAW_KNIFE : isHero("quad") ? 2 : kitIs("knife") ? kitPass().k : 1;
+  return (z.maxHp / game.wave) * k;
 }
 
 function resetHero() {
@@ -7418,10 +7456,12 @@ function resetHero() {
   hero.rollView = null;
   if (rollBall) rollBall.visible = false;
   Object.assign(hero, {
-    rays: 0, raysMax: 0, machineReadyAt: 0, lastMachine: -1, fixUntil: 0, rollUsed: false, rollUntil: 0,
+    rays: 0, raysMax: 0, machineReadyAt: 0, lastMachine: -1, fixUntil: 0, rollUsed: false, rollUntil: 0, rollReadyAt: 0,
     saveUsed: false, flying: false, singing: false, hasteUntil: 0, zAt: -1,
+    kitReadyAt: 0, kitTimers: {}, kitVals: {}, kitSkin: null,
   });
   clearMachines();
+  clearKit();
   dismissFriends(true);
   for (const n of notes.splice(0)) {
     scene.remove(n.s);
@@ -7431,7 +7471,7 @@ function resetHero() {
 
 /** A new round: the once-a-round powers come back, and the Money Crab is paid its rays. */
 function heroNewRound(count) {
-  hero.raysMax = Math.max(1, Math.ceil(count * 0.33));
+  hero.raysMax = Math.max(1, count);
   hero.rays = hero.raysMax;
   hero.rollUsed = false;
   hero.saveUsed = false;
@@ -7468,13 +7508,19 @@ function heroZ() {
     if (wait > 0) return refuse(`NEXT MACHINE IN ${wait}s`);
     pullMachine();
   } else if (k === "cannon") {
-    if (hero.rollUsed) return refuse("ROLL ALREADY USED THIS ROUND");
-    hero.rollUsed = true;
-    hero.rollUntil = game.time + 10;
+    const wait = Math.ceil((hero.rollReadyAt ?? 0) - game.time);
+    if (wait > 0) return refuse(`READY AGAIN IN ${wait}s`);
+    hero.rollReadyAt = game.time + 25;
+    hero.rollUntil = game.time + 15;
     // out of your own eyes for the roll, so you can see the ball you have become
     hero.rollView = view.mode;
     view.mode = 1;
     banner("ROLL OUT", 1400);
+  } else if (kitOf()?.z?.length) {
+    // every other Special OP skin: its kit's moves, all at once
+    const wait = Math.ceil(hero.kitReadyAt - game.time);
+    if (wait > 0) return refuse(`READY AGAIN IN ${wait}s`);
+    kitZ(kitOf());
   }
   updateHeroHud();
 }
@@ -7542,7 +7588,7 @@ function heroRay(kind) {
     beam(from, end, 0xffb7d5, 0.16);
     sfx.hero("icecream");
     const ar = weaponById("raygun2");
-    explode(end, ar.projectile.radius, ar.projectile.damage, ar.oneShotUntil, 0xffd2e8, { quiet: true });
+    explode(end, ar.projectile.radius * 2, ar.projectile.damage * 5, ar.oneShotUntil, 0xffd2e8, { quiet: true });
   } else {
     beam(from, end, 0xffd23a, 0.12);
     sfx.hero("money");
@@ -7609,7 +7655,7 @@ function updateFriend(z, dt) {
       z.attackCd = 0.75;
       z.attackT = 0;
       const at = new THREE.Vector3(foe.group.position.x, (foe.y ?? 0) + 1.2, foe.group.position.z);
-      damageZombie(foe, Math.max(60, foe.maxHp * 0.34), false, new THREE.Vector3(dx / d, 0.3, dz / d), at);
+      damageZombie(foe, Math.max(60, foe.maxHp), false, new THREE.Vector3(dx / d, 0.3, dz / d), at);
     }
   }
   pushOut(g.position, z.radius, z.y);
@@ -7695,8 +7741,8 @@ function throwFireball() {
     mesh,
     vel: camDir.clone().multiplyScalar(40),
     gravity: 0,
-    radius: ar.projectile.radius,
-    damage: ar.projectile.damage,
+    radius: ar.projectile.radius * 2,
+    damage: ar.projectile.damage * 5,
     oneShotUntil: ar.oneShotUntil,
     colour: 0xff7a1a,
     life: 4,
@@ -7709,8 +7755,8 @@ function throwFireball() {
 function fireballLanded(hit) {
   if (!hit.length) return;
   hero.hasteUntil = game.time + 10;
-  for (const z of hit) z.slowUntil = game.time + 10;
-  toast("FIRE BOOST — RUNNING 50% FASTER");
+  for (const z of hit) z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + 10);
+  toast("FIRE BOOST — RUNNING TWICE AS FAST");
 }
 
 /* ── Grumpy Squid's song ── */
@@ -7808,7 +7854,7 @@ function rocketRescue() {
  * so a machine is as good on wave 40 as on wave 4. The next one is ready
  * twenty seconds after the last came out.
  */
-const MACHINE_COOLDOWN = 20;
+const MACHINE_COOLDOWN = 8;
 const ICE_REACH = 18;
 const MAGNET_BLAST = 8;
 const ROCKET_COUNT = 8;
@@ -8043,14 +8089,18 @@ function pullMachine() {
   if (i === hero.lastMachine) i = (i + 1 + Math.floor(Math.random() * (MACHINES.length - 1))) % MACHINES.length;
   hero.lastMachine = i;
   hero.machineReadyAt = game.time + MACHINE_COOLDOWN;
-  const def = MACHINES[i];
+  placeMachine(MACHINES[i]);
+}
+
+/** Set one machine down in front of you — Tiny Genius's random one, or a skin's own. */
+function placeMachine(def, towards = null, reachOver = null) {
 
   // set down on the ground in front of him — a couple of steps, or further for the
   // magnet — and never through a wall or inside one
   camera.getWorldDirection(camDir);
   const flat = Math.hypot(camDir.x, camDir.z) || 1;
-  const ahead = new THREE.Vector3(camDir.x / flat, 0, camDir.z / flat);
-  let reach = def.reach ?? 1.8;
+  const ahead = towards ? towards.clone().setY(0).normalize() : new THREE.Vector3(camDir.x / flat, 0, camDir.z / flat);
+  let reach = reachOver ?? def.reach ?? 1.8;
   raycaster.set(new THREE.Vector3(player.pos.x, player.pos.y + 0.9, player.pos.z), ahead);
   raycaster.far = reach + 0.8;
   const wallHit = raycaster.intersectObjects(blockers, false)[0];
@@ -8062,7 +8112,7 @@ function pullMachine() {
 
   const group = machineBase(def.colour);
   group.position.copy(at);
-  group.rotation.y = Math.atan2(camDir.x, camDir.z) + Math.PI; // facing him
+  group.rotation.y = Math.atan2(ahead.x, ahead.z) + Math.PI; // facing him
   group.scale.setScalar(0.01);
   const m = { def, group, t: 0, endAt: game.time + def.life, ending: false, gone: 0 };
   def.build(group, m);
@@ -8195,6 +8245,565 @@ function clearMachines() {
   }
 }
 
+/* ── the kit powers ──
+ *
+ * What a Special OP skin's Z does (src/kit-heroes.js has, for each, the list
+ * of moves one press sets off together, with their numbers). Every move is a
+ * few lines on top of things the game already does: blasts and beams, the
+ * friends the Money Crab makes, Tiny Genius's machines and rockets, the Ice
+ * Box's freeze, the zombies' own falling. Damage is in plain zombies' health
+ * (plainHp), so a power keeps up with the waves; enemiesNear and hurtQuietly
+ * skip friends, so nothing here hurts your own side.
+ *
+ * The moves that last — a shield, a rage, a storm — run side by side, each on
+ * its own timer (hero.kitTimers), so "a shield AND berserk" is both at once.
+ */
+const kitFx = []; // rings on the ground, fading out
+const meteors = [];
+const kitZones = []; // pools of fire, goo and gas, burning what stands in them
+const kitQueue = []; // moves that land a moment later: the next shock wave, a slam
+const kitBoulders = [];
+const kitHoles = []; // black holes and webs
+let kitBubble = null;
+let kitVolley = null; // rockets still to go
+let kitAuraAt = 0;
+let kitSpinAt = 0;
+let kitStormAt = 0;
+
+const chestAt = () => new THREE.Vector3(player.pos.x, player.pos.y + 1.2 * heroHeight(), player.pos.z);
+const feetAt = () => new THREE.Vector3(player.pos.x, player.pos.y, player.pos.z);
+const kitHit = (z, times) => hurtQuietly(z, plainHp() * times);
+const glowMat = (colour, opacity = 0.8) =>
+  new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+
+/** A ring that rolls out to `radius` on the ground and fades: how far a move reached. */
+function kitRing(at, radius, colour, life = 0.6) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64).rotateX(-Math.PI / 2), glowMat(colour));
+  ring.position.set(at.x, at.y + 0.08, at.z);
+  ring.raycast = () => {};
+  ring.scale.setScalar(0.1);
+  scene.add(ring);
+  kitFx.push({ mesh: ring, life, max: life, radius });
+}
+
+const dispose = (o) => {
+  scene.remove(o);
+  o.traverse((m) => {
+    if (!m.isMesh) return;
+    m.geometry.dispose();
+    m.material.dispose();
+  });
+};
+
+/** One press of Z: every move on the kit's list, at once. */
+function kitZ(kit) {
+  if (!kit?.z?.length) return;
+  hero.kitReadyAt = game.time + kit.cd;
+  if (hero.kitSkin !== wallet.equipped) {
+    hero.kitTimers = {};
+    hero.kitVals = {};
+  }
+  hero.kitSkin = wallet.equipped;
+  const colour = kit.color ?? skinById(wallet.equipped).accent ?? 0xffffff;
+  for (const step of kit.z) kitStep(step, colour);
+  banner(kit.name.toUpperCase(), 1200);
+  updateHeroHud();
+}
+
+/** A move that lasts: its timer, and the numbers it was started with. */
+function kitTimed(s) {
+  hero.kitTimers[s.k] = game.time + s.t;
+  hero.kitVals[s.k] = s;
+}
+
+function novaAt(at, r, m, colour) {
+  for (const { z } of enemiesNear(at, r)) kitHit(z, m);
+  fx.explosion(new THREE.Vector3(at.x, at.y + 1.2, at.z), Math.min(6, r * 0.4), colour);
+  kitRing(at, r, colour);
+  sfx.explosion(at);
+}
+
+/** `n` beams spread over `spread` degrees around where you look (360: all the way round), each through everything. */
+function fireBeams(n, spread, m, colour) {
+  camera.getWorldDirection(camDir);
+  const yaw = Math.atan2(camDir.x, camDir.z);
+  const full = spread >= 360;
+  const step = n > 1 ? ((full ? 360 / n : spread / (n - 1)) * Math.PI) / 180 : 0;
+  const from = camera.position.clone();
+  for (let i = 0; i < n; i++) {
+    const a = yaw + (full ? i * step : (i - (n - 1) / 2) * step);
+    const dir = new THREE.Vector3(Math.sin(a), n > 1 || full ? camDir.y * 0.3 : camDir.y, Math.cos(a)).normalize();
+    raycaster.set(from, dir);
+    raycaster.far = 120;
+    const wall = raycaster.intersectObjects(blockers, false)[0];
+    const reach = wall ? wall.distance : 120;
+    const hit = new Set();
+    for (const h of raycaster.intersectObjects(hitboxes, false)) {
+      if (h.distance > reach) break;
+      const z = h.object.userData.zombie;
+      if (!z || hit.has(z) || z.friend || z.dying > 0) continue;
+      hit.add(z);
+      kitHit(z, m);
+    }
+    raycaster.far = 180;
+    const start = from.clone().addScaledVector(dir, 0.7);
+    start.y -= 0.16;
+    beam(start, from.clone().addScaledVector(dir, reach), colour, 0.12);
+  }
+  sfx.hero("zap");
+}
+
+/** Lightning from `from` to the first, on from each to the next. */
+function chainBolt(from, list, m, colour) {
+  let at = from;
+  for (const { z } of list) {
+    const to = new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1.2, z.group.position.z);
+    beam(at, to, colour, 0.07);
+    kitHit(z, m);
+    at = to;
+  }
+  sfx.hero("zap");
+  if (!list.length) toast("NO ZOMBIES IN REACH");
+}
+
+/** Where a move lands `d` metres ahead along the ground, short of any wall. */
+function aheadOf(d) {
+  camera.getWorldDirection(camDir);
+  const flat = Math.hypot(camDir.x, camDir.z) || 1;
+  const ahead = new THREE.Vector3(camDir.x / flat, 0, camDir.z / flat);
+  raycaster.set(new THREE.Vector3(player.pos.x, player.pos.y + 0.9, player.pos.z), ahead);
+  raycaster.far = d + 1;
+  const wall = raycaster.intersectObjects(blockers, false)[0];
+  raycaster.far = 180;
+  const go = wall ? Math.max(1, wall.distance - 1) : d;
+  return { at: new THREE.Vector3(player.pos.x + ahead.x * go, player.pos.y, player.pos.z + ahead.z * go), ahead };
+}
+
+function kitStep(s, colour) {
+  const here = feetAt();
+  switch (s.k) {
+    case "nova":
+      novaAt(here, s.r, s.m, colour);
+      break;
+    case "pulse":
+      // one wave now and the rest after it, each from wherever you are by then
+      for (let i = 0; i < s.n; i++) kitQueue.push({ at: game.time + i * 0.45, run: () => novaAt(feetAt(), s.r, s.m, colour) });
+      break;
+    case "beam":
+      fireBeams(1, 0, s.m, colour);
+      break;
+    case "fan":
+      fireBeams(s.n, s.spread, s.m, colour);
+      break;
+    case "bolt":
+      chainBolt(chestAt(), enemiesNear(here, 35).slice(0, s.n), s.m, colour);
+      break;
+    case "storm":
+      kitTimed(s);
+      kitStormAt = 0;
+      sfx.hero("zap");
+      break;
+    case "freeze":
+      for (const { z } of enemiesNear(here, s.r)) z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + s.t);
+      kitRing(here, s.r, colour, 0.9);
+      sfx.hero("freeze");
+      break;
+    case "timestop":
+      // everything on the map, wherever it is
+      for (const z of zombies) if (!z.friend && !(z.dying > 0)) z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + s.t);
+      kitTimed(s);
+      kitRing(here, 40, colour, 1.2);
+      sfx.hero("freeze");
+      break;
+    case "quake":
+      for (const { z } of enemiesNear(here, s.r)) {
+        kitHit(z, s.m);
+        z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + s.t);
+      }
+      fx.dirt(here, 12);
+      kitRing(here, s.r, colour, 0.7);
+      sfx.explosion(here);
+      break;
+    case "lift":
+      // up they go, on the game's own gravity, and the slam lands as they come down
+      for (const { z } of enemiesNear(here, s.r)) {
+        z.vy = 11;
+        z.grounded = false;
+        z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + 1.8);
+        kitHit(z, s.m * 0.3);
+        kitQueue.push({
+          at: game.time + 1.2,
+          run: () => {
+            if (z.dying > 0) return;
+            kitHit(z, s.m * 0.7);
+            fx.dirt(z.group.position, 3);
+          },
+        });
+      }
+      kitRing(here, s.r, colour, 0.8);
+      sfx.hero("rocket");
+      break;
+    case "web":
+      openHole(colour, s.r, "web", s.t);
+      break;
+    case "vortex":
+      openHole(colour, s.r, "hole", 0);
+      break;
+    case "dash":
+    case "shield":
+    case "spin":
+    case "vanish":
+      kitTimed(s);
+      sfx.hero(s.k === "dash" ? "roll" : s.k === "vanish" ? "freeze" : "heal");
+      if (s.k === "vanish") fx.explosion(chestAt(), 1.5, 0x404060);
+      break;
+    case "giant":
+    case "rage":
+      kitTimed(s);
+      sfx.hero("gulp");
+      fx.explosion(chestAt(), 2, colour);
+      break;
+    case "heal":
+      kitTimed(s);
+      player.hp = player.maxHp;
+      sfx.hero("heal");
+      syncHud();
+      break;
+    case "teleport": {
+      // a blink ahead, out of any wall, onto the ground — and a blast where you come out
+      const { at } = aheadOf(s.d);
+      const safe = pushOutCopy(at, PLAYER_R, player.pos.y);
+      safe.y = groundHeightAt(safe, PLAYER_R, player.pos.y + 0.6);
+      fx.explosion(chestAt(), 1.2, colour);
+      player.pos.x = safe.x;
+      player.pos.z = safe.z;
+      player.pos.y = Math.max(player.pos.y, safe.y);
+      novaAt(feetAt(), s.r, s.m, colour);
+      break;
+    }
+    case "summon": {
+      const near = enemiesNear(here, 40).slice(0, s.n);
+      for (const { z } of near) makeFriend(z);
+      sfx.hero("friend");
+      if (!near.length) toast("NO ZOMBIES IN REACH");
+      break;
+    }
+    case "mindall": {
+      // every one in reach, but not a whole map's worth of friends at once
+      const near = enemiesNear(here, s.r).slice(0, 40);
+      for (const { z } of near) makeFriend(z);
+      kitRing(here, s.r, colour, 0.9);
+      sfx.hero("friend");
+      break;
+    }
+    case "machine":
+      placeMachine(MACHINES.find((m) => m.id === s.machine) ?? MACHINES[0]);
+      break;
+    case "army": {
+      const def = MACHINES.find((m) => m.id === s.machine) ?? MACHINES[0];
+      camera.getWorldDirection(camDir);
+      const yaw = Math.atan2(camDir.x, camDir.z);
+      for (let i = 0; i < s.n; i++) {
+        const a = yaw + ((i - (s.n - 1) / 2) * Math.PI * 2) / Math.max(3, s.n);
+        placeMachine(def, new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), 2.6);
+      }
+      break;
+    }
+    case "volley":
+      kitVolley = { left: (kitVolley?.left ?? 0) + s.n, sent: kitVolley?.sent ?? 0, nextAt: game.time };
+      break;
+    case "meteor": {
+      // onto the zombies nearest you, or anywhere round you if there are not enough
+      const near = enemiesNear(here, 35);
+      for (let i = 0; i < s.n; i++) {
+        const t = near.length ? near[i % near.length].z : null;
+        const at = t
+          ? new THREE.Vector3(t.group.position.x, t.y ?? 0, t.group.position.z)
+          : here.clone().add(new THREE.Vector3((Math.random() - 0.5) * 18, 0, (Math.random() - 0.5) * 18));
+        dropMeteor(at, colour, i * 0.12);
+      }
+      break;
+    }
+    case "zone": {
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), glowMat(colour, 0.35));
+      disc.scale.setScalar(s.r);
+      disc.position.set(here.x, here.y + 0.06, here.z);
+      disc.raycast = () => {};
+      scene.add(disc);
+      kitZones.push({ mesh: disc, at: here, r: s.r, dps: s.dps, until: game.time + s.t, tickAt: 0 });
+      sfx.hero("fireball");
+      break;
+    }
+    case "swallow": {
+      const near = enemiesNear(here, s.r).slice(0, s.n);
+      for (const { z } of near) {
+        fx.explosion(new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1, z.group.position.z), 0.8, colour);
+        killZombie(z);
+        player.hp = Math.min(player.maxHp, player.hp + s.h);
+      }
+      sfx.hero("gulp");
+      syncHud();
+      if (!near.length) toast("NO ZOMBIES IN REACH");
+      break;
+    }
+    case "drain": {
+      const near = enemiesNear(here, 30).slice(0, s.n);
+      const me = chestAt();
+      for (const { z } of near) {
+        beam(new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1.2, z.group.position.z), me, colour, 0.06);
+        kitHit(z, s.m);
+      }
+      if (near.length) player.hp = player.maxHp;
+      sfx.hero("money");
+      syncHud();
+      if (!near.length) toast("NO ZOMBIES IN REACH");
+      break;
+    }
+    case "boulder": {
+      camera.getWorldDirection(camDir);
+      const yaw = Math.atan2(camDir.x, camDir.z);
+      for (let i = 0; i < s.n; i++) {
+        const a = yaw + (i - (s.n - 1) / 2) * 0.22;
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9, 18, 12), new THREE.MeshStandardMaterial({ color: 0x6a5a4a, roughness: 0.9, emissive: colour, emissiveIntensity: 0.25 }));
+        ball.castShadow = true;
+        ball.raycast = () => {};
+        ball.position.set(player.pos.x + Math.sin(a) * 1.5, player.pos.y + 0.9, player.pos.z + Math.cos(a) * 1.5);
+        scene.add(ball);
+        kitBoulders.push({ mesh: ball, dir: new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), left: 45 });
+      }
+      sfx.hero("roll");
+      break;
+    }
+  }
+}
+
+function dropMeteor(at, colour, delay) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.4, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(3) }));
+  m.position.set(at.x + 6, at.y + 28, at.z - 4);
+  m.visible = false;
+  m.raycast = () => {};
+  scene.add(m);
+  meteors.push({ mesh: m, at, start: game.time + delay, from: m.position.clone(), colour });
+}
+
+/*
+ * A black hole a few steps ahead — three seconds of pulling, then the crush —
+ * or a web: the same pull, a second of it, and everything it caught held fast.
+ */
+function openHole(colour, reach, kind, hold) {
+  const { at: ground } = aheadOf(kind === "web" ? 6 : 9);
+  const at = new THREE.Vector3(ground.x, ground.y + 1.2, ground.z);
+  const group = new THREE.Group();
+  if (kind === "hole") group.add(new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 14), new THREE.MeshBasicMaterial({ color: 0x05040a })));
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(kind === "web" ? 1.6 : 1.1, 0.08, 8, 40), glowMat(new THREE.Color(colour).multiplyScalar(2), 0.85));
+  halo.rotation.x = Math.PI / 2;
+  group.add(halo);
+  if (kind === "web") {
+    for (let i = 0; i < 6; i++) {
+      const strand = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.03, 0.03), glowMat(0xffffff, 0.7));
+      strand.rotation.y = (i * Math.PI) / 6;
+      group.add(strand);
+    }
+  }
+  group.position.copy(at);
+  group.traverse((o) => (o.raycast = () => {}));
+  scene.add(group);
+  kitHoles.push({ group, halo, at, until: game.time + (kind === "web" ? 1 : 3), reach, colour, kind, hold });
+  sfx.hero(kind === "web" ? "freeze" : "rocket");
+}
+
+function closeHole(h, land = true) {
+  if (land && h.kind === "hole") {
+    for (const { z } of enemiesNear(h.at, 5)) kitHit(z, 8);
+    fx.explosion(h.at, 3, h.colour);
+    sfx.explosion(h.at);
+  }
+  if (land && h.kind === "web") {
+    for (const { z } of enemiesNear(h.at, 6)) z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + h.hold);
+  }
+  dispose(h.group);
+}
+
+const _boulderAhead = new THREE.Vector3();
+function updateKit(dt) {
+  const k = kitOf();
+  // a timed move belongs to the skin that started it: change skin and it stops
+  if (hero.kitSkin && hero.kitSkin !== wallet.equipped) {
+    hero.kitTimers = {};
+    hero.kitVals = {};
+    hero.kitSkin = null;
+  }
+
+  // charging: anything run into is finished
+  if (kitOn("dash")) {
+    for (const { z } of enemiesNear(player.pos, 1.8 * heroHeight())) {
+      spatter(z.group.position, new THREE.Vector3(0, 1, 0), 10);
+      killZombie(z);
+    }
+  }
+  // spinning: everything in reach, a quarter of a second at a time
+  if (kitOn("spin") && game.time >= kitSpinAt) {
+    kitSpinAt = game.time + 0.25;
+    const sp = kitVal("spin");
+    for (const { z } of enemiesNear(player.pos, sp.r)) hurtQuietly(z, sp.dps * 0.25);
+  }
+  // a storm: a strike on something in reach, several times a second
+  if (kitOn("storm") && game.time >= kitStormAt) {
+    kitStormAt = game.time + 0.16;
+    const st = kitVal("storm");
+    const near = enemiesNear(player.pos, st.r);
+    if (near.length) {
+      const { z } = near[(Math.random() * near.length) | 0];
+      const top = new THREE.Vector3(z.group.position.x + (Math.random() - 0.5) * 2, (z.y ?? 0) + 18, z.group.position.z);
+      beam(top, new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1, z.group.position.z), k?.color ?? 0xfff8a0, 0.1);
+      kitHit(z, st.m);
+    }
+  }
+
+  // the always-on kinds
+  const pass = kitPass();
+  if (pass && player.alive) {
+    if (pass.kind === "regen") player.hp = Math.min(player.maxHp, player.hp + pass.h * dt);
+    if (pass.kind === "aura" && game.time >= kitAuraAt) {
+      kitAuraAt = game.time + 0.25;
+      for (const { z } of enemiesNear(player.pos, pass.r)) hurtQuietly(z, pass.dps * 0.25);
+    }
+  }
+
+  // a shield or a spin, seen from outside: a bubble round you
+  const shielded = kitOn("shield") || kitOn("spin");
+  if (shielded && !kitBubble) {
+    kitBubble = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 16), glowMat(0xffffff, 0.22));
+    kitBubble.raycast = () => {};
+    scene.add(kitBubble);
+  }
+  if (kitBubble) {
+    kitBubble.visible = shielded;
+    if (shielded) {
+      kitBubble.material.color.set(k?.color ?? 0xa0d8ff);
+      kitBubble.position.set(player.pos.x, player.pos.y + 0.95 * heroHeight(), player.pos.z);
+      kitBubble.scale.setScalar(heroHeight() * (kitOn("spin") ? 1.5 + 0.1 * Math.sin(game.time * 20) : 1));
+    }
+  }
+
+  // rockets, one after another
+  if (kitVolley && game.time >= kitVolley.nextAt) {
+    const near = enemiesNear(player.pos, 45);
+    const target = near.length ? near[kitVolley.sent % near.length].z : null;
+    const from = chestAt().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.5, (Math.random() - 0.5) * 0.6));
+    camera.getWorldDirection(camDir);
+    launchMachineRocket(from, target, Math.atan2(camDir.x, camDir.z));
+    kitVolley.sent++;
+    kitVolley.nextAt = game.time + 0.1;
+    if (--kitVolley.left <= 0) kitVolley = null;
+  }
+
+  // moves that land a moment later
+  for (let i = kitQueue.length - 1; i >= 0; i--) {
+    if (game.time < kitQueue[i].at) continue;
+    const q = kitQueue.splice(i, 1)[0];
+    q.run();
+  }
+
+  // meteors falling
+  for (let i = meteors.length - 1; i >= 0; i--) {
+    const m = meteors[i];
+    if (game.time < m.start) continue;
+    m.mesh.visible = true;
+    const t = Math.min(1, (game.time - m.start) / 0.75);
+    m.mesh.position.lerpVectors(m.from, new THREE.Vector3(m.at.x, m.at.y + 0.3, m.at.z), t * t);
+    if (t >= 1) {
+      explode(new THREE.Vector3(m.at.x, m.at.y + 0.5, m.at.z), 3.5, plainHp() * 6, 0, m.colour);
+      dispose(m.mesh);
+      meteors.splice(i, 1);
+    }
+  }
+
+  // black holes and webs: everything near dragged in, then crushed — or held
+  for (let i = kitHoles.length - 1; i >= 0; i--) {
+    const h = kitHoles[i];
+    h.halo.rotation.z += dt * 6;
+    for (const { z } of enemiesNear(h.at, h.reach)) {
+      const g = z.group.position;
+      const dx = h.at.x - g.x;
+      const dz = h.at.z - g.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.6) {
+        const step = Math.min(d - 0.5, (h.kind === "web" ? 18 : 9) * dt);
+        g.x += (dx / d) * step;
+        g.z += (dz / d) * step;
+      }
+      if (h.kind === "hole") hurtQuietly(z, plainHp() * 0.4 * dt);
+    }
+    if (game.time >= h.until) {
+      closeHole(h, true);
+      kitHoles.splice(i, 1);
+    }
+  }
+
+  // pools: burning whatever stands in them
+  for (let i = kitZones.length - 1; i >= 0; i--) {
+    const zn = kitZones[i];
+    zn.mesh.material.opacity = 0.25 + 0.12 * Math.sin(game.time * 6 + i);
+    if (game.time >= zn.tickAt) {
+      zn.tickAt = game.time + 0.25;
+      for (const { z } of enemiesNear(zn.at, zn.r)) hurtQuietly(z, zn.dps * 0.25);
+    }
+    if (game.time >= zn.until) {
+      dispose(zn.mesh);
+      kitZones.splice(i, 1);
+    }
+  }
+
+  // boulders rolling: everything in their way is flattened, and a wall ends them
+  for (let i = kitBoulders.length - 1; i >= 0; i--) {
+    const b = kitBoulders[i];
+    const step = 20 * dt;
+    raycaster.set(b.mesh.position, b.dir);
+    raycaster.far = step + 0.9;
+    const wall = raycaster.intersectObjects(blockers, false)[0];
+    raycaster.far = 180;
+    b.mesh.position.addScaledVector(b.dir, step);
+    _boulderAhead.set(b.dir.z, 0, -b.dir.x);
+    b.mesh.rotateOnWorldAxis(_boulderAhead, step / 0.9);
+    b.left -= step;
+    for (const { z } of enemiesNear(b.mesh.position, 1.8)) {
+      spatter(z.group.position, b.dir, 8);
+      killZombie(z);
+    }
+    if (wall || b.left <= 0) {
+      explode(b.mesh.position.clone(), 4, plainHp() * 6, 0, 0xc0a080);
+      dispose(b.mesh);
+      kitBoulders.splice(i, 1);
+    }
+  }
+
+  // rings fading out
+  for (let i = kitFx.length - 1; i >= 0; i--) {
+    const f = kitFx[i];
+    f.life -= dt;
+    const t = 1 - f.life / f.max;
+    f.mesh.scale.setScalar(Math.max(0.1, f.radius * Math.min(1, t * 2.5)));
+    f.mesh.material.opacity = 0.8 * Math.max(0, f.life / f.max);
+    if (f.life <= 0) {
+      dispose(f.mesh);
+      kitFx.splice(i, 1);
+    }
+  }
+}
+
+/** Everything a kit move left in the world, gone: a new game, the lobby. */
+function clearKit() {
+  for (const f of kitFx.splice(0)) dispose(f.mesh);
+  for (const m of meteors.splice(0)) dispose(m.mesh);
+  for (const zn of kitZones.splice(0)) dispose(zn.mesh);
+  for (const b of kitBoulders.splice(0)) dispose(b.mesh);
+  for (const h of kitHoles.splice(0)) closeHole(h, false);
+  kitQueue.length = 0;
+  if (kitBubble) kitBubble.visible = false;
+  kitVolley = null;
+}
+
 /* ── every frame ── */
 
 function updateHero(dt) {
@@ -8221,6 +8830,7 @@ function updateHero(dt) {
   updateNotes(dt);
   updateBeams(dt);
   updateMachines(dt);
+  updateKit(dt);
 
   // Cannonball: anything rolled into is finished
   const rolling = rollingActive();
@@ -8353,8 +8963,14 @@ function updateHeroHud() {
     state = out ? out.def.name.toUpperCase() : ready ? "READY" : left(hero.machineReadyAt);
   } else if (k === "cannon") {
     live = rollingActive();
-    state = live ? left(hero.rollUntil) : hero.rollUsed ? "USED" : "";
-    ready = !hero.rollUsed;
+    ready = game.time >= (hero.rollReadyAt ?? 0);
+    state = live ? left(hero.rollUntil) : ready ? "READY" : left(hero.rollReadyAt);
+  } else if (kitOf()?.z?.length) {
+    // running: until the last of its timed moves ends; then the wait, then READY
+    const until = hero.kitSkin === wallet.equipped ? Math.max(0, ...Object.values(hero.kitTimers)) : 0;
+    live = until > game.time;
+    ready = game.time >= hero.kitReadyAt;
+    state = live ? left(until) : ready ? "READY" : left(hero.kitReadyAt);
   } else if (k === "squirrel") {
     live = hero.flying;
     state = hero.saveUsed ? "USED" : "READY";
@@ -8551,7 +9167,7 @@ function movePlayer(dt) {
 
   // ease between standing and sitting rather than snapping
   // a Special OP skin may stand shorter or taller — or be a ball on the ground
-  const targetEye = rollingActive() ? 0.75 : crouching ? CROUCH_EYE : EYE;
+  const targetEye = rollingActive() ? 0.75 : (crouching ? CROUCH_EYE : EYE) * heroHeight();
   eyeHeight += (targetEye - eyeHeight) * Math.min(1, dt * 11);
 
   /*
@@ -8636,8 +9252,8 @@ function movePlayer(dt) {
     playerBody.position.set(player.pos.x, player.pos.y, player.pos.z);
     // face the way you are looking, flattened: the body does not tip forward
     playerBody.rotation.y = Math.atan2(camDir.x, camDir.z);
-    // head over heels while rolling
-    playerBody.scale.setScalar(1);
+    // as tall as a giant's power makes you, and head over heels while rolling
+    playerBody.scale.setScalar(heroHeight());
     playerBody.rotation.x = rollingActive() ? game.time * 9 : 0;
 
     // legs walk when you do, and the whole thing crouches when you crouch
@@ -8847,7 +9463,7 @@ function updateZombies(dt) {
 
     // Contact kill: anything that reaches you dies where it stands.
     // Ghost: they lose you entirely and wander off on their own bearing.
-    const hidden = powerActive("cloak");
+    const hidden = powerActive("cloak") || kitOn("vanish");
     toPlayer.set(
       (hidden ? g.position.x + Math.cos(z.wander) * 25 : lureActive() ? lure.x : player.pos.x) - g.position.x,
       0,
@@ -12675,6 +13291,24 @@ if (import.meta.env.DEV) {
     machineRockets,
     MACHINES,
     pullMachine,
+    // and the eighty-nine built from parts
+    applySkin,
+    kitZ,
+    kitStep,
+    kitPass,
+    clearKit,
+    kitOf,
+    kitOn,
+    heroHeight,
+    heroSpeed,
+    heroTaken,
+    heroDamage,
+    knifeDamage,
+    kitHoles,
+    kitZones,
+    kitBoulders,
+    kitQueue,
+    meteors,
     heroKey,
     hurtPlayer,
     spawnZombie,
