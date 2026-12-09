@@ -11,6 +11,17 @@ server/data.json
 dist-portal
 *.zip
 
+# secrets — the database's connection string and anything like it — never uploaded
+.env
+.env.*
+server/.env
+.neon
+
+# Neon's coding-agent tools (neon skills / neon mcp): set up for this PC, not part of the game
+.claude/skills/
+skills-lock.json
+.mcp.json
+
 # the game is built into the Next app at build time, not committed twice
 web/public/game/
 

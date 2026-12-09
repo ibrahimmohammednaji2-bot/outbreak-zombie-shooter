@@ -11114,9 +11114,10 @@ function openSignIn(prefill = "") {
    * holds which one has been asked about.
    */
   const list = profiles();
+  // online, an account lives on the server: this list is only the names this device has used
   $("profile-list").innerHTML = list.length
     ? `<div style="width:100%;font-size:9px;letter-spacing:3px;opacity:.4;margin-bottom:4px">
-         EXISTING PROFILES</div>` +
+         ${accountsOnline() ? "USED ON THIS DEVICE" : "EXISTING PROFILES"}</div>` +
       list
         .map(
           (n) => `<span class="profile-row">

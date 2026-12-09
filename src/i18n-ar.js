@@ -271,6 +271,7 @@ const BASE = {
   "PLAY AS GUEST": "العب كضيف",
   "but why?": "لكن لماذا؟",
   "EXISTING PROFILES": "الملفات الموجودة",
+  "USED ON THIS DEVICE": "استُخدمت على هذا الجهاز",
   "DELETE?": "حذف؟",
   "WELCOME": "أهلًا بك",
   "SIGN OUT": "تسجيل الخروج",
