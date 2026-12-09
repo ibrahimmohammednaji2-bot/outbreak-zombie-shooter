@@ -571,7 +571,8 @@ button.ghost:hover {
   color: rgba(255, 255, 255, 0.75);
 }
 
-#name-input {
+#name-input,
+#pass-input {
   flex: 1;
   min-width: 0;
   font: inherit;
@@ -585,7 +586,8 @@ button.ghost:hover {
   text-align: center;
 }
 
-#name-input:focus { outline: none; border-color: var(--accent); }
+#name-input:focus,
+#pass-input:focus { outline: none; border-color: var(--accent); }
 #signin-note { color: #ffb04a; opacity: 0.85; }
 
 /* redeem code, upper right */
@@ -1477,6 +1479,10 @@ body.touch #prompt { bottom: 136px; }
 
 html[lang="ar"] #device-line { direction: rtl; }
 
+/* two thumbs on the game (the stick and the look) must not pinch-zoom the page on Android */
+body.touch #scene,
+body.touch #hud { touch-action: none; }
+
 /* the key list is for a keyboard; on a tablet it only covers the screen */
 body.touch #lobby-title small { display: none; }
 
@@ -1977,3 +1983,187 @@ html[lang="ar"] .tbtn { font-size: 10px; }
 html[lang="ar"] .tslot small { font-size: 9px; }
 /* numbers and the ammo count keep reading left to right */
 html[lang="ar"] :is(#ammo, #hud-top b, #health-text, #fps) { direction: ltr; unicode-bidi: isolate; }
+
+/* ── a phone on its side ─────────────────────────────────────────
+ * The Android app runs on phones, which are 360–430 px tall when turned
+ * sideways. Everything outside the fight was sized for a laptop: the sign-in
+ * panel ran off the top and the bottom of the screen, the title ran into the
+ * code box, and the device line sat on top of the free notice. Same screens,
+ * a size smaller, and any panel still too tall scrolls instead of being cut.
+ */
+@media (max-height: 520px) {
+  /* `safe` keeps the top of a too-tall panel on screen instead of centring it off the edge */
+  .overlay { overflow-y: auto; align-items: safe center; padding: 8px 0; }
+  .panel { padding: 14px 28px; }
+  .panel h1 { font-size: 26px; letter-spacing: 6px; margin-bottom: 2px; }
+  .sub { margin-bottom: 10px; font-size: 13px; }
+  .note { margin-top: 8px; font-size: 11px; line-height: 1.45; max-width: 420px; }
+  :is(#signin, #device) .nav button { padding: 9px 22px; }
+  #name-input, #pass-input { padding: 7px 10px; }
+  #signin .code-row { margin-bottom: 6px !important; }
+  #signin .panel { width: min(520px, 92vw); }
+  #signin .note { margin-left: auto; margin-right: auto; }
+
+  #lobby-title { top: 10px; font-size: 22px; letter-spacing: 6px; }
+  #lobby-left { top: 48px; left: 14px; width: 214px; gap: 6px; }
+  #account-box { padding: 8px 11px; }
+  #account-box label { margin-bottom: 4px; }
+  .acct-name { font-size: 14px; margin-bottom: 6px; }
+  .acct-btn { padding: 7px; }
+  .acct-warn, .acct-ok { margin-top: 5px; line-height: 1.35; }
+  .acct-del { margin-top: 5px; padding: 5px 8px; }
+  #shop-btn { padding: 7px 11px; }
+  #free-ribbon { padding: 6px 11px; gap: 1px; }
+  #free-ribbon b { font-size: 11px; }
+  #free-ribbon span { font-size: 10px; line-height: 1.35; }
+  #code-box { top: 10px; right: 14px; width: 196px; padding: 8px 10px; }
+  #device-line { left: 14px; bottom: 10px; font-size: 11px; }
+  #device-line button { padding: 4px 9px; }
+  #skins-btn { bottom: 12px; padding: 7px 20px; }
+  #lobby-buttons { right: 14px; bottom: 12px; width: 232px; gap: 6px; }
+  .stack-btn { padding: 8px 12px; }
+  .play-btn { padding: 11px; font-size: 15px; }
+
+  /*
+   * The weapon row, in the strip between the stick and the right-hand
+   * buttons (these lengths are inside #touch, which is zoomed to 0.7 here).
+   * Held to calc(100vw - 600px) it had room for two or three buttons a line,
+   * so ten weapons stood as a block in the middle of a phone, over the zombies.
+   */
+  #tswitch { left: 210px; right: 300px; bottom: 12px; transform: none; max-width: none; gap: 5px; align-content: flex-end; }
+  .tslot { width: 48px; height: 42px; border-radius: 7px; }
+  .tslot b { font-size: 13px; }
+  .tslot small { max-width: 44px; }
+}
+
+/*
+ * Held upright, a phone or tablet gets one instruction instead of a landscape
+ * layout squeezed into portrait. Only for touch screens: a narrow laptop window
+ * is not a device that can be turned. The Android app asks for landscape too,
+ * but Android 16 lets large screens ignore that request, so this is the catch.
+ */
+#rotate-hint { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate-hint {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: radial-gradient(ellipse at center, rgba(8, 12, 20, 0.97), rgba(3, 4, 8, 1));
+  }
+  #rotate-hint .panel { padding: 28px 30px; max-width: 420px; }
+  #rotate-hint h1 { font-size: 30px; letter-spacing: 6px; }
+  #rotate-hint .sub { margin-bottom: 0; }
+  #rotate-hint .rot-icon { font-size: 64px; line-height: 1; margin-bottom: 14px; color: var(--accent); animation: rot-turn 2.4s ease-in-out infinite; }
+}
+@keyframes rot-turn { 0%, 25% { transform: rotate(0deg); } 55%, 100% { transform: rotate(90deg); } }
+
+/* ── the tutorial (src/tutorial.js) ──────────────────────────────
+ * The coach sits over the game without taking a single tap from it: only its
+ * SKIP button can be pressed. On a phone it moves to the top left, out of the
+ * way of the buttons along the right.
+ */
+#coach {
+  position: fixed;
+  z-index: 16; /* over the HUD and the touch layer (14), under every menu */
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, 46vw);
+  pointer-events: none;
+}
+#coach .coach-card {
+  padding: 12px 16px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(127, 209, 185, 0.55);
+  background: rgba(6, 14, 20, 0.84);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5), 0 0 22px rgba(127, 209, 185, 0.18);
+  backdrop-filter: blur(6px);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+#coach.ticked .coach-card { border-color: #7dffa0; box-shadow: 0 0 26px rgba(125, 255, 160, 0.45); }
+#coach .coach-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+#coach .coach-title { color: var(--accent); font-size: 15px; letter-spacing: 4px; }
+#coach.ticked .coach-title::after { content: " ✓"; color: #7dffa0; }
+#coach .coach-count { font-size: 11px; opacity: 0.55; letter-spacing: 1px; white-space: nowrap; }
+#coach .coach-text { margin-top: 4px; font-size: 14px; line-height: 1.45; color: #e9edf3; }
+#coach .coach-foot { margin-top: 8px; display: flex; justify-content: flex-end; }
+#coach .coach-skip { pointer-events: auto; padding: 5px 12px; font-size: 10px; letter-spacing: 2px; }
+#coach .coach-hint { font-size: 11px; opacity: 0.5; }
+#coach.touch .coach-hint,
+#coach:not(.touch) .coach-skip { display: none; }
+html[lang="ar"] #coach .coach-card { direction: rtl; text-align: right; }
+
+/* a touch screen has no E or Z key: the power and ability buttons say what they are without one */
+body.touch #power-btn .pk,
+body.touch #hero-btn .pk { display: none; }
+
+/* the button the step is about */
+.tbtn.tut-glow {
+  border-color: #7dffa0 !important;
+  box-shadow: 0 0 0 3px rgba(125, 255, 160, 0.35), 0 0 26px rgba(125, 255, 160, 0.6);
+  animation: tut-pulse 1.1s ease-in-out infinite;
+}
+@keyframes tut-pulse { 50% { box-shadow: 0 0 0 7px rgba(125, 255, 160, 0.12), 0 0 34px rgba(125, 255, 160, 0.75); } }
+
+/* the tour: a spotlight on one thing, a card beside it; nothing else on the screen takes a tap */
+#tour { position: fixed; inset: 0; z-index: 65; }
+#tour.no-hole { background: rgba(2, 4, 8, 0.72); }
+#tour .tour-hole {
+  position: fixed;
+  border-radius: 10px;
+  box-shadow: 0 0 0 200vmax rgba(2, 4, 8, 0.72);
+  outline: 2px solid rgba(127, 209, 185, 0.85);
+  pointer-events: none;
+  transition: left 0.25s, top 0.25s, width 0.25s, height 0.25s;
+}
+#tour .tour-card {
+  position: fixed;
+  width: min(380px, 86vw);
+  padding: 14px 16px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(127, 209, 185, 0.6);
+  background: rgba(8, 14, 22, 0.97);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+#tour .tour-text { font-size: 14px; line-height: 1.5; color: #e9edf3; }
+#tour .tour-foot { margin-top: 12px; display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+#tour .tour-count { margin-inline-end: auto; font-size: 11px; opacity: 0.5; }
+#tour .tour-foot button { padding: 7px 16px; font-size: 11px; letter-spacing: 2px; }
+html[lang="ar"] #tour .tour-card { direction: rtl; text-align: right; }
+
+/* HOW TO PLAY, in the free corner at the top left of the main screen */
+#tour-btn {
+  position: absolute;
+  top: 26px;
+  left: 30px;
+  padding: 7px 14px;
+  font-size: 11px;
+  letter-spacing: 2px;
+  border-radius: 6px;
+  background: rgba(6, 12, 22, 0.72);
+  backdrop-filter: blur(8px);
+}
+@media (max-height: 520px) {
+  #tour-btn { top: 10px; left: 14px; padding: 5px 10px; font-size: 10px; }
+  #coach { top: 62px; left: 14px; transform: none; width: min(360px, 41vw); }
+  #coach .coach-card { padding: 9px 12px 8px; }
+  #coach .coach-title { font-size: 13px; letter-spacing: 3px; }
+  #coach .coach-text { font-size: 12px; line-height: 1.4; }
+  #coach .coach-foot { margin-top: 5px; }
+}
+
+/* the privacy policy and account deletion, reachable from inside the game (Google Play asks for it) */
+#legal { z-index: 75; } /* over the sign-in panel it can be opened from */
+#legal .legal-panel { width: min(760px, 94vw); height: min(86vh, 900px); display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+#legal-frame { flex: 1; width: 100%; border: 0; border-radius: 6px; background: #0a0f0b; }
+#legal .nav { justify-content: center; }
+@media (max-height: 520px) { #legal .legal-panel { height: 94vh; padding: 8px; gap: 6px; } #legal .nav button { padding: 7px 22px; } }
+.legal-links { margin: 10px auto 0; font-size: 11px; opacity: 0.55; }
+.legal-links a, #privacy-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.legal-links a:hover, #privacy-link:hover { color: #fff; }
+#privacy-link { margin-inline-start: 10px; font-size: 11px; color: rgba(255, 255, 255, 0.6); }
+@media (max-height: 520px) { .legal-links { margin-top: 6px; } }

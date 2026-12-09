@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { FREE_FOR_EVERYONE } from "./free.js";
 import { IN_PLAY_APP } from "./platform.js";
+import { createTutorial } from "./tutorial.js";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
@@ -79,6 +80,7 @@ import {
   isDiscounted,
   bogoGiftFor,
   namedSkin,
+  everythingUnlocked,
 } from "./skins.js";
 import { bank, saveBank, reloadBank } from "./bank.js";
 import {
@@ -4494,7 +4496,7 @@ function spawnZombie(wave) {
 /* ── perk machines ───────────────────────────────────────────── */
 
 const PERKS_FOR_SALE = [
-  { id: "jugg",   name: "Ironhide", cost: 2500, colour: 0xd64545, desc: "Double health" },
+  { id: "jugg",   name: "Iron Skin", cost: 2500, colour: 0xd64545, desc: "Double health" },
   { id: "speed",  name: "Quickhands", cost: 2000, colour: 0x4aa3ff, desc: "Reload twice as fast" },
   { id: "dtap",   name: "Heavy Rounds", cost: 2000, colour: 0xffc94a, desc: "Double damage" },
   { id: "stamin", name: "Longlegs", cost: 2000, colour: 0x5fd77a, desc: "Move half again as fast" },
@@ -4589,7 +4591,7 @@ function packCurrentWeapon() {
 
   sfx.unlock();
   banner(`${slot.up.name.toUpperCase()} — UPGRADED`, 1800);
-  toast("PACKED A PUNCH");
+  toast("WEAPON UPGRADED");
   renderLoadout();
   syncHud();
 }
@@ -5915,6 +5917,10 @@ let crouching = false;
 let crouchHeld = false; // the touch crouch toggle
 
 const DEVICE_KEY = "za:device";
+
+/* the tour and the coached first game (src/tutorial.js), made once the page is up */
+let tut = null;
+const _tutDir = new THREE.Vector3();
 let touchMode = false;
 
 // On a tablet we drive the camera ourselves — there is no pointer to lock.
@@ -6432,6 +6438,7 @@ function shootOne(w, second, free = false) {
   game.recoilShown = null; // claimed by whatever is drawn in hand next frame
   kickAim(w);
   sfx.shot(w);
+  tut?.note("shot");
 
   if (w.wind) {
     windBlast(w);
@@ -6949,7 +6956,8 @@ function updateBoxPrompt() {
 
   const { cost, line, owned, keys } = describeThing(nearThing);
   const affordable = game.points >= cost;
-  const key = keys ?? "F";
+  // a touch screen has no F key: the button for it is USE
+  const key = touchMode ? "USE" : keys ?? "F";
   if (touchMode) $("t-bank")?.classList.toggle("hidden", nearThing.kind !== "bank");
   el.classList.remove("hidden");
   el.classList.toggle("poor", !owned && !affordable);
@@ -7164,6 +7172,7 @@ function activatePower() {
   power.until = game.time + p.dur;
 
   for (const part of p.parts) applyPowerPart(part);
+  tut?.note("power");
 
   sfx.unlock();
   toast(p.name.toUpperCase());
@@ -7491,6 +7500,7 @@ function heroZ() {
   // finger drumming on the touch button cannot outrun this either
   if (game.time - hero.zAt < 0.18) return;
   hero.zAt = game.time;
+  tut?.note("ability");
 
   const k = heroKey();
   if (k === "starfish") heroRay("icecream");
@@ -9018,6 +9028,7 @@ function startReload() {
   const w = curWeapon();
   if (w.melee) return; // nothing to load
   if (w.infinite) return; // and nothing to load it from
+  tut?.note("reload"); // asked for, even with a full magazine
   if (game.reloadTimer > 0 || curSlot().mag >= w.mag || curSlot().reserve <= 0) return;
   game.reloadTimer = w.reload * (hasPerk("speed") ? 0.5 : 1);
   // how long this reload is in all, so the hands can be shown partway through it
@@ -9904,6 +9915,7 @@ function animate() {
 
     // the coin road only counts time actually spent playing
     addPlayTime(dt);
+    tut?.update(dt);
 
     if (player.alive) {
       settleAimKick(dt);
@@ -9934,6 +9946,8 @@ function animate() {
     // spawn drip
     if (game.prep > 0) {
       // getting ready: nothing comes up out of the ground yet
+    } else if (tut?.holdingSpawns()) {
+      // the tutorial is still teaching the controls: not yet, and not "wave cleared" either
     } else if (game.toSpawn > 0) {
       game.spawnTimer -= dt;
       // the detailed model costs more to draw, so fewer stand at once
@@ -10608,7 +10622,7 @@ function renderSkinList() {
     const cheaper = r.currency === "coins" && rowPrice < r.cost;
     const price = r.currency === "aed"
       ? IN_PLAY_APP
-        ? NOT_HERE
+        ? everythingUnlocked() ? "FREE IN THIS VERSION" : NOT_HERE
         : rowPrice < r.cost
           ? `<s>${r.cost}</s> ${formatAed(rowPrice)} AED`
           : `${r.cost} AED`
@@ -10679,11 +10693,15 @@ function renderSkinDetail() {
    * which reads exactly like an EQUIP button that does not work.
    */
   const codeLocked = s.codeOnly && !have;
+  // the Android app has no code box, so a code-only skin there is simply not in this version
+  const codeHere = codeLocked && !IN_PLAY_APP;
   const codeAct = wallet.code.redeemed ? "code-on" : "code-unlock";
   const action = equipped
     ? "EQUIPPED"
     : have
       ? "EQUIP"
+      : codeLocked && IN_PLAY_APP
+        ? NOT_HERE
       : codeLocked
         ? wallet.code.redeemed
           ? "TURN THE MASTER CODE ON AND EQUIP"
@@ -10705,7 +10723,7 @@ function renderSkinDetail() {
    * (less Edge's own bars) EQUIP started below the bottom edge.
    */
   const codeBoxHtml =
-    codeLocked && !wallet.code.redeemed
+    codeHere && !wallet.code.redeemed
       ? `<div class="det-card custom-box">
            <div class="det-label">MASTER CODE</div>
            <input id="custom-code" maxlength="120" autocomplete="off" spellcheck="false" placeholder="type the master code">
@@ -10714,8 +10732,8 @@ function renderSkinDetail() {
          </div>`
       : "";
   const buttonHtml = `<button class="det-buy ${have ? "owned" : ""}" style="--r:${r.colour}"
-            data-act="${equipped ? "" : have ? "equip" : codeLocked ? codeAct : realMoney ? "pay" : "buy"}"
-            ${equipped || (!have && !affordable && !realMoney) ? "disabled" : ""}>${action}</button>`;
+            data-act="${equipped ? "" : have ? "equip" : codeHere ? codeAct : codeLocked ? "" : realMoney ? "pay" : "buy"}"
+            ${equipped || (codeLocked && !codeHere) || (!have && !affordable && !realMoney) ? "disabled" : ""}>${action}</button>`;
   const noteHtml =
     realMoney && !have && !s.codeOnly
       ? `<div class="det-note ${payBlockedBecause() ? "warn" : ""}">${
@@ -10748,7 +10766,7 @@ function renderSkinDetail() {
     ${
       s.ability
         ? `<div class="det-card" style="--r:${r.colour}">
-             <div class="det-label">${s.ability.z ? "SECOND POWER — PRESS Z" : "SECOND POWER — ALWAYS ON"}</div>
+             <div class="det-label">${s.ability.z ? (touchMode ? "SECOND POWER — ABILITY BUTTON" : "SECOND POWER — PRESS Z") : "SECOND POWER — ALWAYS ON"}</div>
              <div class="det-power">${s.ability.name}</div>
              <div class="det-desc">${s.ability.text}</div>
            </div>`
@@ -10866,7 +10884,7 @@ function setCustomPower() {
   const p = powerFromText(wallet.custom);
   if (p) {
     sfx.unlock();
-    toast("POWER SET — PRESS E IN A GAME");
+    toast(touchMode ? "POWER SET — PRESS POWER IN A GAME" : "POWER SET — PRESS E IN A GAME");
   } else {
     sfx.dryFire();
     toast("TRY WORDS LIKE HEAL, FREEZE, EXPLODE, INVISIBLE, FASTER OR DAMAGE");
@@ -10875,7 +10893,7 @@ function setCustomPower() {
 }
 
 /* The code typed on the Custom skin itself: right, and it is unlocked and worn at once. */
-function unlockCustom() {
+async function unlockCustom() {
   const typed = $("custom-code")?.value ?? "";
   if (!tidy(typed)) {
     sfx.dryFire();
@@ -10883,7 +10901,7 @@ function unlockCustom() {
     $("custom-code")?.focus();
     return;
   }
-  if (redeem(typed)) {
+  if (await redeem(typed)) {
     equip(previewed);
     toast("CUSTOM EQUIPPED");
   } else toast("THAT CODE DOES NOT WORK");
@@ -10900,8 +10918,14 @@ const attrSafe = (v) => String(v ?? "").replace(/[&"<>]/g, (c) => ({ "&": "&amp;
 
 /* ── redeem code ─────────────────────────────────────────────── */
 
-// Case and spacing are forgiving; the @ signs are part of the code.
-const REDEEM_CODE = "ibr@him moh@mmed n@ji ahm@d ahmed mohsen ahm@d y@hy@ ahmed";
+/*
+ * The master code is kept as a salted SHA-256, not written out. It is a name,
+ * and the plain words were readable by anyone in the game's published
+ * JavaScript — which every phone running the Android app downloads too.
+ * Case and spacing are forgiving; the @ signs are part of the code.
+ */
+const CODE_SALT = "zombie-attack:master-code:v1:";
+const CODE_HASH = "0556eaf52daca500cf33bcaa1bbb992ef233ba00c882e9539d443f2f09f7147c";
 const tidy = (s) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 function codeMessage(text, good) {
@@ -10923,6 +10947,14 @@ function codeMessage(text, good) {
  */
 function renderCodeBox() {
   const box = $("code-box");
+  /*
+   * Not in the Android app: a box for codes that unlock what the website sells
+   * invites the question of where such codes are bought, and Google Play only
+   * allows its own billing for that. (While everything is free it unlocks
+   * nothing extra anyway.)
+   */
+  box.classList.toggle("hidden", IN_PLAY_APP);
+  if (IN_PLAY_APP) return;
   if (!wallet.code.redeemed) {
     box.innerHTML = `
       <label>REDEEM CODE</label>
@@ -10946,11 +10978,20 @@ function renderCodeBox() {
 }
 
 /** Try a code: from the box on the main screen, or the one on the Custom skin. True if it worked. */
-function redeem(typed = $("code-input")?.value ?? "") {
+async function isMasterCode(typed) {
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(CODE_SALT + tidy(typed)));
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("") === CODE_HASH;
+  } catch {
+    return false; // no Web Crypto (not a secure page): no code
+  }
+}
+
+async function redeem(typed = $("code-input")?.value ?? "") {
   const entry = tidy(typed);
   if (!entry) return false;
 
-  if (entry === tidy(REDEEM_CODE)) {
+  if (await isMasterCode(entry)) {
     const n = redeemCode();
     // one place decides what the code gives, so the toggle and this agree
     syncCodeTokens();
@@ -11043,8 +11084,8 @@ function renderAccount() {
     box.innerHTML = `
       <label>NOT SIGNED IN</label>
       <button class="acct-btn" id="signin-btn">SIGN IN</button>
-      <div class="acct-warn">Coins and skins are not being saved. Close the
-        page and this run is gone.</div>`;
+      <div class="acct-warn">Coins and skins are not being saved. Close the game
+        and this run is gone.</div>`;
   }
 }
 
@@ -11156,14 +11197,23 @@ function openSignIn(prefill = "") {
   $("name-input").value = prefill;
   $("pass-input").value = "";
 
-  // a provider that has not been set up says so on the button itself
+  /*
+   * A provider that has not been set up is not shown at all. It used to sit
+   * there greyed out with a note for the developer as its tooltip — which on a
+   * phone, where there is no hovering, was a button that did nothing, and in
+   * the Android app a "Continue with Apple" that could never work. With
+   * neither set up, the "or" between them and the name goes too.
+   */
+  let anyProvider = false;
   for (const [id, provider] of [["google-btn", "google"], ["apple-btn", "apple"]]) {
     const btn = $(id);
     if (!btn) continue;
-    const missing = missingFor(provider);
-    btn.disabled = missing !== null;
-    btn.title = missing ?? "";
+    const ready = missingFor(provider) === null;
+    btn.classList.toggle("hidden", !ready);
+    anyProvider ||= ready;
   }
+  document.querySelector("#signin .sso")?.classList.toggle("hidden", !anyProvider);
+  document.querySelector("#signin .sso-or")?.classList.toggle("hidden", !anyProvider);
 
   $("signin").classList.remove("hidden");
   $(prefill ? "pass-input" : "name-input").focus();
@@ -11312,6 +11362,20 @@ async function onlineSignIn(rawName, pass) {
     if (r.ok) return finishOnline(r, false);
 
     if (r.why === "missing") {
+      /*
+       * A new online name may not be an email address (the server refuses one
+       * as well). Profiles made before online accounts were often named with
+       * an email: one of those still opens here, for its owner, and from there
+       * goes online under a game name with its progress.
+       */
+      if (name.includes("@")) {
+        const mine = await ownsLocal(name);
+        if (!stillWanted()) return;
+        if (mine) return openHereOnly(name);
+        sfx.dryFire();
+        note.textContent = "Pick a game name, not an email address.";
+        return;
+      }
       /*
        * A new name, and what goes up with it: the profile being taken online
        * (above), or else a profile kept here under this name — but that one
@@ -12032,6 +12096,7 @@ $("settings-btn").addEventListener("click", () => {
 });
 
 function toLobby() {
+  tut?.stop();
   inLobby = true;
   setAmbient(null);
   ambientNow = null;
@@ -12053,7 +12118,43 @@ function toLobby() {
 }
 
 // ── start / restart ──────────────────────────────────────────────
+/*
+ * Android's Back button (or the edge swipe) closes the app when the page has
+ * no history to go back through — so a stray swipe ended a run, unsaved. A run
+ * keeps one history entry of its own: Back spends it, and pauses instead.
+ */
+let backGuard = false;
+function guardBack() {
+  if (backGuard || !touchMode) return;
+  try {
+    history.pushState({ za: "run" }, "");
+    backGuard = true;
+  } catch {
+    /* history unavailable */
+  }
+}
+addEventListener("popstate", () => {
+  if (!backGuard) return;
+  backGuard = false;
+  if (game.running && !game.over) {
+    game.running = false;
+    keys.clear();
+    game.triggerHeld = false;
+    showPause();
+  }
+});
+
+// turned upright in a fight: the rotate notice covers the screen, so the run waits behind it
+matchMedia("(orientation: portrait) and (pointer: coarse)").addEventListener?.("change", (e) => {
+  if (!e.matches || !game.running || game.over) return;
+  game.running = false;
+  keys.clear();
+  game.triggerHeld = false;
+  showPause();
+});
+
 function beginPlay() {
+  guardBack();
   ui.lobby.classList.add("hidden");
   ui.pause.classList.add("hidden");
   ui.dead.classList.add("hidden");
@@ -12174,6 +12275,7 @@ function resetGame() {
  */
 function winGame() {
   if (game.over) return;
+  tut?.stop();
   quest.won = true;
   game.over = true;
   game.running = false;
@@ -12200,6 +12302,7 @@ $("won-menu")?.addEventListener("click", () => {
 });
 
 function endGame() {
+  tut?.stop();
   const h1 = ui.dead.querySelector("h1");
   h1.textContent = game.killedBy ? `KILLED BY ${game.killedBy.toUpperCase()}` : "YOU DIED";
   h1.className = "red";
@@ -12219,6 +12322,7 @@ function endGame() {
 $("play-btn").addEventListener("click", () => {
   resetGame();
   beginPlay();
+  tut?.newRun();
 });
 
 $("resume-btn").addEventListener("click", beginPlay);
@@ -12241,6 +12345,7 @@ $("pause-settings").addEventListener("keydown", (e) => {
 $("retry-btn").addEventListener("click", () => {
   resetGame();
   beginPlay();
+  tut?.newRun();
 });
 
 // Clicking it only works while the pointer is free — during play the mouse is
@@ -12252,6 +12357,55 @@ $("menu-btn").addEventListener("click", toLobby);
 
 // the main screen is what you see first
 renderPanel();
+
+/*
+ * The privacy policy and the deletion page open over the game. Following the
+ * link would leave the game, and a guest's coins and skins are never saved.
+ * In Arabic they open at the Arabic half.
+ */
+document.addEventListener(
+  "click",
+  (e) => {
+    const a = e.target.closest?.('a[href="privacy.html"], a[href="delete-account.html"]');
+    if (!a || a.closest("#legal")) return;
+    e.preventDefault();
+    sfx.click?.();
+    $("legal-frame").src = a.getAttribute("href") + (i18n.lang === "ar" ? "#ar" : "");
+    $("legal").classList.remove("hidden");
+  },
+  true,
+);
+$("legal-close").addEventListener("click", () => {
+  sfx.click?.();
+  $("legal").classList.add("hidden");
+  $("legal-frame").src = "about:blank";
+});
+
+tut = createTutorial({
+  touch: () => touchMode,
+  running: () => game.running && !game.over && player.alive,
+  position: () => player.pos,
+  heading: () => {
+    camera.getWorldDirection(_tutDir);
+    return Math.atan2(_tutDir.x, _tutDir.z);
+  },
+  aiming: () => aiming(),
+  points: () => game.points,
+  kills: () => game.kills,
+  hasPower: () => !!skinById(wallet.equipped).power,
+  hasAbility: () => !!heroAbility()?.z,
+  // the main screen with nothing over it: no sign-in, no device question, no panel, not held upright
+  lobbyFree: () =>
+    inLobby &&
+    ["signin", "device", "shop", "skins", "starter", "lobby-panel"].every((id) => $(id)?.classList.contains("hidden") ?? true) &&
+    getComputedStyle($("rotate-hint")).display === "none",
+  click: () => sfx.click?.(),
+  good: () => sfx.unlock?.(),
+});
+$("tour-btn").addEventListener("click", () => {
+  sfx.click?.();
+  tut.howToPlay();
+});
 
 // prime the view before the first click
 viewmodels.fiveseven.visible = true;
@@ -12393,12 +12547,32 @@ function applyDevice(kind) {
 function renderDeviceLine() {
   const el = $("device-line");
   if (!el) return;
-  el.innerHTML = `Playing on <b>${touchMode ? "iPad / tablet" : "laptop"}</b> —
+  el.innerHTML = `Playing on <b>${touchMode ? "phone / tablet" : "laptop"}</b> —
     <button id="device-change">change</button>
-    <button id="lang-switch" data-no-tr>${i18n.lang === "ar" ? "English" : "العربية"}</button>`;
+    <button id="lang-switch" data-no-tr>${i18n.lang === "ar" ? "English" : "العربية"}</button>
+    <a id="privacy-link" href="privacy.html">privacy</a>`;
+}
+
+/*
+ * A screen that is only ever touched: a phone or a tablet with no mouse, or
+ * the Play app, which runs on nothing else. Asking those "laptop or tablet?"
+ * with LAPTOP as the highlighted answer left a phone player one tap from a
+ * game with no controls on screen at all.
+ */
+function touchFirst() {
+  try {
+    return IN_PLAY_APP || (matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches);
+  } catch {
+    return false;
+  }
 }
 
 function askDevice() {
+  // the likely answer is the highlighted one
+  const touchy = touchMode || touchFirst();
+  for (const b of document.querySelectorAll("#device button[data-device]")) {
+    b.classList.toggle("ghost", (b.dataset.device === "touch") !== touchy);
+  }
   $("device").classList.remove("hidden");
 }
 
@@ -12637,6 +12811,9 @@ try {
 
 if (saved) {
   applyDevice(saved);
+} else if (touchFirst()) {
+  // nothing to ask: a finger is all it has. "change" on the main screen still offers the laptop layout
+  applyDevice("touch");
 } else if ($("signin").classList.contains("hidden")) {
   askDevice();
 } else {
@@ -13039,7 +13216,7 @@ function renderShop() {
     <div class="det-note ${payBlockedBecause() ? "warn" : ""}" style="margin-top:18px">
       Only the single token can be bought with coins.
       ${payBlockedBecause() ?? "Everything priced in AED is paid through Stripe, and arrives once Stripe confirms the payment."}
-      <br /><a href="terms.html" target="_blank" rel="noopener" style="color:#7fd1b9">Terms, refunds and contact</a>
+      ${IN_PLAY_APP ? "" : `<br /><a href="terms.html" target="_blank" rel="noopener" style="color:#7fd1b9">Terms, refunds and contact</a>`}
     </div>`;
 }
 
@@ -13195,6 +13372,10 @@ renderStarterButton();
  */
 if (import.meta.env.DEV) {
   window.__probe = {
+    // the tutorial, for driving it headlessly
+    get tut() {
+      return tut;
+    },
     // the fire modes and the look sensitivity, for testing them headlessly
     inputPrefs,
     sightOnZombie,
@@ -13368,7 +13549,6 @@ if (import.meta.env.DEV) {
     SLASH_TIME,
     LIGHT_BUDGET,
     lavaPools,
-    REDEEM_CODE,
     syncCodeTokens,
     saveShop,
     redeem,

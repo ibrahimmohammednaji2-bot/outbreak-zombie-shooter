@@ -55,7 +55,8 @@ function rowQueue() {
         if (chains.get(key) === p) chains.delete(key);
       });
       // a caller that does not wait cannot crash the server with a failure
-      p.catch((e) => console.error(`database write failed (${key}):`, e.message));
+      // the collection only: a key is an account name or a session token, and neither belongs in a log
+      p.catch((e) => console.error(`database write failed (${String(key).split("/")[0]}):`, e.message));
       return p;
     },
     /** Every write asked for so far, finished (for a clean shutdown). */
@@ -202,7 +203,7 @@ async function openPostgres(url, pgModule) {
         try {
           db[r.coll][r.id] = JSON.parse(r.data);
         } catch {
-          console.error(`unreadable row ${r.coll}/${r.id} skipped`);
+          console.error(`unreadable row in ${r.coll} skipped`);
         }
       }
       return db;

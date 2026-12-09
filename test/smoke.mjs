@@ -48,6 +48,10 @@ const page = await browser.newPage();
 await page.evaluateOnNewDocument((g) => {
   try {
     localStorage.setItem("za:gfx", g);
+    // a returning player: the tutorial's coached first game holds the zombies back,
+    // and this test needs ordinary runs (the tutorial has its own test)
+    localStorage.setItem("za:tour", "done");
+    localStorage.setItem("za:tutorial", "done");
   } catch {
     /* storage refused: the game falls back to its guess */
   }
@@ -1189,15 +1193,17 @@ if (!(roadAndRares.offRoad > roadAndRares.onRoad * 2))
 
 // ── the redeem code has to do both halves of what it claims ──
 step("the code unlocks every skin and grants unlimited tokens")
-const code = await page.evaluate(() => {
+// the game keeps only a hash of the code, so the test is handed the code itself: ZA_MASTER_CODE
+const code = await page.evaluate(async (masterCode) => {
   const p = window.__probe;
+  if (!masterCode) return { error: "skipped: set ZA_MASTER_CODE to check the master code" };
   p.shopState.unlimited = false;
   p.toLobby();
   const box = document.getElementById("code-box");
   const input = box.querySelector("#code-input");
   if (!input) return { error: "no code box on the main screen" };
-  input.value = p.REDEEM_CODE;
-  p.redeem();
+  input.value = masterCode;
+  await p.redeem();
   const afterRedeem = p.shopState.unlimited;
 
   /*
@@ -1224,7 +1230,7 @@ const code = await page.evaluate(() => {
     codeOn: p.wallet.code.active === true,
     message: document.getElementById("code-msg")?.textContent ?? "",
   };
-});
+}, process.env.ZA_MASTER_CODE ?? "");
 if (code.error) note(code.error);
 else {
   step(`  "${code.message}"`);

@@ -15,7 +15,7 @@ const KEY = "za:play-app";
 function detect() {
   try {
     const source = new URLSearchParams(location.search).get("source");
-    if (source === "play" || document.referrer.startsWith("android-app://")) {
+    if (source === "play" || document.referrer.startsWith("android-app://io.github.ibrahimmohammednaji2bot.zombieattack")) {
       sessionStorage.setItem(KEY, "1");
       return true;
     }

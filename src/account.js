@@ -200,7 +200,7 @@ export function deleteProfile(name) {
     // and everything else kept under the name: tokens, VIP and the coin road,
     // the bank, the starter guns — or making the name again brings them back
     const lower = clean.toLowerCase();
-    for (const prefix of ["za:shop:", "za:bank:", "za:starter:", SYNC_PREFIX]) localStorage.removeItem(prefix + lower);
+    for (const prefix of ["za:shop:", "za:bank:", "za:starter:", "za:backup:", SYNC_PREFIX]) localStorage.removeItem(prefix + lower);
     localStorage.setItem(PROFILE_LIST, JSON.stringify(readList().filter((n) => !same(n))));
     const last = localStorage.getItem(LAST_KEY);
     if (last && same(last)) localStorage.removeItem(LAST_KEY);

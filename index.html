@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Zombie Attack — free browser shooter, no download</title>
-    <meta name="description" content="Survive endless zombie waves or fight a free-for-all. 20 weapons, 140 skins, custom classes. Plays in your browser on laptop or iPad — no install, no account." />
+    <title>Zombie Attack</title>
+    <meta name="description" content="A 3D zombie shooter: survive endless waves, hold the house, unlock weapons and hundreds of skins. In English and Arabic, on laptop, tablet and phone. An account is optional." />
     <meta name="theme-color" content="#0d1710" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <!-- installable as an app, and the Play Store version is this same page -->
@@ -14,7 +14,7 @@
     <!-- how the link looks when it is pasted into a chat -->
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Zombie Attack" />
-    <meta property="og:description" content="A 3D zombie shooter that runs in your browser. Waves, deathmatch, 20 weapons, 140 skins. No download." />
+    <meta property="og:description" content="A 3D zombie shooter: survive endless waves, unlock weapons and hundreds of skins. Plays in the browser on laptop, tablet and phone." />
     <meta property="og:url" content="https://ibrahimmohammednaji2-bot.github.io/outbreak-zombie-shooter/" />
     <meta name="twitter:card" content="summary" />
     <link rel="canonical" href="https://ibrahimmohammednaji2-bot.github.io/outbreak-zombie-shooter/" />
@@ -26,7 +26,7 @@
         "@type": "VideoGame",
         "name": "Zombie Attack",
         "url": "https://ibrahimmohammednaji2-bot.github.io/outbreak-zombie-shooter/",
-        "description": "A free 3D zombie shooter that runs in the browser. Survive endless waves or fight a free-for-all deathmatch. 20 weapons, 140 skins, custom classes. No download, no account.",
+        "description": "A 3D zombie shooter that runs in the browser. Survive endless waves, unlock weapons and hundreds of skins. English and Arabic, laptop, tablet and phone; an account is optional.",
         "genre": ["Shooter", "Action", "Survival"],
         "gamePlatform": ["Web browser", "Tablet"],
         "applicationCategory": "Game",
@@ -86,7 +86,7 @@
               if (el && el.innerHTML.indexOf("did not start") !== -1) el.style.display = "none";
             }, 500);
           }
-        }, 10000);
+        }, /[?&]source=play/.test(location.search) || matchMedia("(pointer: coarse)").matches ? 25000 : 10000);
       })();
     </script>
 
@@ -152,6 +152,8 @@
       </div>
 
       <div id="device-line"></div>
+      <!-- the tour of this screen, and the next game coached (src/tutorial.js) -->
+      <button id="tour-btn">HOW TO PLAY</button>
       <!-- one column, so a taller account box pushes the shop down instead of sliding under it -->
       <div id="lobby-left">
         <div id="account-box"></div>
@@ -185,6 +187,24 @@
     </div>
 
 
+    <!-- a phone or tablet held upright: the game is laid out for landscape (style.css shows this) -->
+    <div id="rotate-hint">
+      <div class="panel">
+        <div class="rot-icon">⟳</div>
+        <h1 class="small">TURN IT SIDEWAYS</h1>
+        <p class="sub">Zombie Attack is played with the screen on its side.</p>
+      </div>
+    </div>
+
+    <!-- the privacy policy and the account-deletion page, shown over the game: leaving the
+         page for them would lose a guest's coins and skins, which are never saved -->
+    <div id="legal" class="overlay hidden">
+      <div class="panel legal-panel">
+        <iframe id="legal-frame" title="Zombie Attack" src="about:blank"></iframe>
+        <div class="nav"><button id="legal-close">CLOSE</button></div>
+      </div>
+    </div>
+
     <!-- asked once, remembered after -->
     <div id="device" class="overlay hidden">
       <div class="panel">
@@ -192,7 +212,7 @@
         <p class="sub">This decides whether you get on-screen controls.</p>
         <div class="nav">
           <button data-device="laptop">LAPTOP / PC</button>
-          <button data-device="touch" class="ghost">IPAD / TABLET</button>
+          <button data-device="touch" class="ghost">PHONE / TABLET</button>
         </div>
         <p class="note">You can change this later from the main screen.</p>
       </div>
@@ -248,11 +268,11 @@
           </button>
         </div>
 
-        <div class="sso-or"><span>or use an email</span></div>
+        <div class="sso-or"><span>or use a username</span></div>
 
         <div class="code-row" style="margin-bottom:8px">
-          <input id="name-input" type="email" placeholder="you@example.com" maxlength="64"
-                 autocomplete="email" spellcheck="false" />
+          <input id="name-input" type="text" placeholder="username" maxlength="64"
+                 autocomplete="username" spellcheck="false" />
         </div>
         <div class="code-row" style="margin-bottom:14px">
           <input id="pass-input" type="password" placeholder="password" maxlength="64"
@@ -264,6 +284,8 @@
           <button class="ghost" id="signin-cancel">PLAY AS GUEST</button>
         </div>
         <p class="note" id="signin-note"></p>
+        <!-- Google Play wants the privacy policy reachable from inside the app, not only from its store page -->
+        <p class="legal-links"><a href="privacy.html">Privacy policy</a> · <a href="delete-account.html">Delete an account</a></p>
       </div>
     </div>
 

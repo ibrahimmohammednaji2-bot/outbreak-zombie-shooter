@@ -17,6 +17,7 @@ import { readSave, writeSave, restoreLast } from "./account.js";
 import { offerOfTheDay, namedDealIndex, bogoReward } from "./shop.js";
 import { aedToday } from "./offer.js";
 import { FREE_FOR_EVERYONE } from "./free.js";
+import { IN_PLAY_APP } from "./platform.js";
 import { KIT_HEROES, kitAbility, HERO_Z } from "./kit-heroes.js";
 
 export const RARITIES = [
@@ -350,7 +351,7 @@ const HEROES = [
   },
   {
     hero: "quad", costume: "quad", look: { glove: null, sleeve: 0 }, name: "Quad Brawler", skin: 0xc8352e, primary: 0x1d1d1d, secondary: 0x1d1d1d, accent: 0xffe14a, gear: [],
-    ability: { name: "Four Arms", z: false, text: "You hold two guns and left click fires both at once, right click aims, you use two knives at once, and do 50% more damage to everything." },
+    ability: { name: "Double Grip", z: false, text: "You hold two guns and left click fires both at once, right click aims, you use two knives at once, and do 50% more damage to everything." },
     power: fixedPower("Ground Pound", [["blast", 30000, 0], ["armour", 0.95, 40], ["damage", 8, 40], ["frenzy", 4, 40], ["shock", 10000, 0]]),
   },
   {
@@ -565,7 +566,15 @@ export function powerFromText(raw) {
   };
 }
 
-export const SKINS = build();
+/*
+ * Not in the Android app: the first eleven Special OP heroes are drawn after
+ * famous cartoon characters closely enough to be recognised, and Google Play
+ * removes apps over other people's characters. They stay on the website. Their
+ * ids stay in a player's owned list either way, so nobody loses them; one that
+ * was equipped falls back to the first skin while playing in the app.
+ */
+const NOT_IN_PLAY_APP = new Set(Array.from({ length: 11 }, (_, i) => `specialop-${i}`));
+export const SKINS = IN_PLAY_APP ? build().filter((s) => !NOT_IN_PLAY_APP.has(s.id)) : build();
 export const skinById = (id) => SKINS.find((s) => s.id === id) ?? SKINS[0];
 
 /* ── wallet and wardrobe ─────────────────────────────────────── */

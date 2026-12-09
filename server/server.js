@@ -552,7 +552,12 @@ async function handle(req, res, url) {
 
   if (url.pathname === "/api/signup" && req.method === "POST") {
     const { name, password, progress } = parseJson(await readBody(req, PROGRESS_BODY));
-    const bad = nameProblem(name) ?? passwordProblem(password) ?? progressProblem(progress);
+    // a new name may not be an email address: the game asks for none, and the privacy promises say so
+    const bad =
+      nameProblem(name) ??
+      (String(name).includes("@") ? "Pick a game name, not an email address." : null) ??
+      passwordProblem(password) ??
+      progressProblem(progress);
     if (bad) return send(res, 400, { error: bad });
     const id = accountId(name);
     const ip = clientIp(req);
