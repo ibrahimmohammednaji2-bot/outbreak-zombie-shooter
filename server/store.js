@@ -135,6 +135,33 @@ function openFile(file) {
   };
 }
 
+/*
+ * The first contact with the database is allowed to be slow. A free Neon
+ * branch nobody has used for a day is archived and only comes back on the
+ * next connection, and a compute that scaled to zero has to start first;
+ * Neon's advice for both is to retry with backoff. Without this one slow
+ * first connection rejected the top-level await in server.js, and the process
+ * exited before it ever listened — on the very request that had woken Render.
+ * A password or database name that is simply wrong will not fix itself, so
+ * those fail at once rather than after the whole wait.
+ */
+const FIRST_CONTACT_WAIT = 45_000;
+const PERMANENT = new Set(["28P01", "28000", "3D000", "42501"]); // bad password, no such role or database, no permission
+async function patiently(what, job, wait = FIRST_CONTACT_WAIT) {
+  const started = Date.now();
+  for (let attempt = 1, pause = 2_000; ; attempt++, pause = Math.min(pause * 2, 8_000)) {
+    try {
+      return await job();
+    } catch (e) {
+      const left = wait - (Date.now() - started);
+      if (PERMANENT.has(e?.code) || left < 1_000) throw e;
+      const nap = Math.min(pause, left);
+      console.warn(`database ${what}: attempt ${attempt} failed (${e?.code ?? e?.message}) — trying again in ${Math.round(nap / 1000)} s`);
+      await new Promise((ok) => setTimeout(ok, nap));
+    }
+  }
+}
+
 async function openPostgres(url, pgModule) {
   const pg = pgModule ?? (await import("pg")).default;
   const local = /localhost|127\.0\.0\.1|sslmode=disable/.test(url);
@@ -150,14 +177,17 @@ async function openPostgres(url, pgModule) {
   // Neon closes idle connections; without a listener that error would end the process
   pool.on("error", (e) => console.error("database connection error:", e.message));
 
-  await pool.query("create table if not exists za_docs (coll text not null, id text not null, data text not null, primary key (coll, id))");
-  // a table made by an earlier version kept jsonb: turn it into text once
-  const { rows: cols } = await pool.query(
-    "select data_type from information_schema.columns where table_name = 'za_docs' and column_name = 'data'",
-  );
-  if (cols[0] && cols[0].data_type !== "text") {
-    await pool.query("alter table za_docs alter column data type text using data::text");
-  }
+  // every step here is safe to run twice, which is what lets the whole of it be retried
+  await patiently("setup", async () => {
+    await pool.query("create table if not exists za_docs (coll text not null, id text not null, data text not null, primary key (coll, id))");
+    // a table made by an earlier version kept jsonb: turn it into text once
+    const { rows: cols } = await pool.query(
+      "select data_type from information_schema.columns where table_name = 'za_docs' and column_name = 'data'",
+    );
+    if (cols[0] && cols[0].data_type !== "text") {
+      await pool.query("alter table za_docs alter column data type text using data::text");
+    }
+  });
 
   const q = rowQueue();
   const key = (coll, id) => `${coll}/${id}`;
@@ -166,7 +196,7 @@ async function openPostgres(url, pgModule) {
     kind: "postgres",
     async load() {
       const db = empty();
-      const { rows } = await pool.query("select coll, id, data from za_docs");
+      const { rows } = await patiently("load", () => pool.query("select coll, id, data from za_docs"));
       for (const r of rows) {
         if (!db[r.coll]) db[r.coll] = bag();
         try {

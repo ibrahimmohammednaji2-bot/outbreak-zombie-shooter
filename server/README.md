@@ -32,6 +32,16 @@ playing and takes up to a minute to wake; the game waits for it. Publishing a
 new version of the game does not redeploy the server — only a change to the
 server's own files does (`buildFilter` in `render.yaml`).
 
+The first contact with Neon is retried for up to 45 seconds (`patiently` in
+`store.js`): a free branch nobody has used for a day is archived and only comes
+back on the next connection, which can be slow. A wrong password fails at once.
+
+**Running it on this PC: `npm start`.** That reads `server/.env` (never
+uploaded), which points at the Neon project's **`dev` branch**, not
+`production`. Keep it that way: a second server on the live database would hold
+its own copy of every account in memory and could write an old save over a
+player's newer one. The live address lives only in Render's Environment page.
+
 The sections further down about a mounted disk and `DATA_FILE` are for a host
 with a real disk, and for taking payments.
 
