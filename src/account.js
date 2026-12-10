@@ -200,7 +200,7 @@ export function deleteProfile(name) {
     // and everything else kept under the name: tokens, VIP and the coin road,
     // the bank, the starter guns — or making the name again brings them back
     const lower = clean.toLowerCase();
-    for (const prefix of ["za:shop:", "za:bank:", "za:starter:", "za:backup:", SYNC_PREFIX]) localStorage.removeItem(prefix + lower);
+    for (const prefix of ["za:shop:", "za:bank:", "za:starter:", "za:feat:", "za:backup:", SYNC_PREFIX]) localStorage.removeItem(prefix + lower);
     localStorage.setItem(PROFILE_LIST, JSON.stringify(readList().filter((n) => !same(n))));
     const last = localStorage.getItem(LAST_KEY);
     if (last && same(last)) localStorage.removeItem(LAST_KEY);
@@ -218,9 +218,10 @@ export function deleteProfile(name) {
  */
 const progressKeys = (name) => {
   const lower = name.trim().toLowerCase();
-  return [saveKey(name), `za:shop:${lower}`, `za:bank:${lower}`, `za:starter:${lower}`];
+  // za:feat:<name> is src/feature-store.js: missions, medals and the like
+  return [saveKey(name), `za:shop:${lower}`, `za:bank:${lower}`, `za:starter:${lower}`, `za:feat:${lower}`];
 };
-const KEY_PART = ["save", "shop", "bank", "starter"];
+const KEY_PART = ["save", "shop", "bank", "starter", "feat"];
 
 export function collectProgress(name) {
   const out = { v: 1 };

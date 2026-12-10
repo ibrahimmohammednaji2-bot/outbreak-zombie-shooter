@@ -44,13 +44,29 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // the most specific patterns first, so "WAVE {} CLEARED" wins over "WAVE {}"
 // "{#}" is a hole for a number only, so "…for {#}s" cannot swallow the next
 // sentence the way a free "{}" would ("for 7s and doubles … for 11s")
-const patterns = AR_PATTERNS.map(([en, ar]) => {
+const compile = ([en, ar]) => {
   const re = en
     .split(/(\{#?\})/)
     .map((p) => (p === "{}" ? "(.*?)" : p === "{#}" ? "([-+]?\\d[\\d.,]*)" : escapeRe(p.replace(/\s+/g, " ")).replace(/ /g, "\\s+")))
     .join("");
   return { re: new RegExp(`^${re}$`, "i"), ar, weight: en.replace(/\{#?\}/g, "").length };
-}).sort((a, b) => b.weight - a.weight);
+};
+const patterns = AR_PATTERNS.map(compile).sort((a, b) => b.weight - a.weight);
+
+/*
+ * A feature's own Arabic, kept in the feature's own file rather than in the
+ * one big table, so features never edit the same lines. Same rules as
+ * i18n-ar.js: exact keys ignore case and spacing; a pattern's "{}" is a hole.
+ * Call it when the module loads, before anything it draws is on screen.
+ */
+export function addArabic(exactTable = {}, patternTable = []) {
+  for (const [en, ar] of Object.entries(exactTable)) exact.set(norm(en), ar);
+  if (patternTable.length) {
+    patterns.push(...patternTable.map(compile));
+    patterns.sort((a, b) => b.weight - a.weight);
+  }
+  memo.clear();
+}
 
 // The HUD rewrites the same few strings many times a second, and an unknown
 // line full of commas and "and"s is worth a dozen milliseconds of searching,

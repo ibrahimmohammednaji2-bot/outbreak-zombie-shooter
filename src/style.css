@@ -2156,6 +2156,39 @@ html[lang="ar"] #tour .tour-card { direction: rtl; text-align: right; }
   #coach .coach-foot { margin-top: 5px; }
 }
 
+/* the features' own buttons on the main screen, in a row under SHOP (src/events.js) */
+#lobby-extras { display: flex; gap: 8px; }
+#lobby-extras:empty { display: none; }
+#lobby-extras > button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  letter-spacing: normal;
+  border-color: rgba(127, 209, 185, 0.5);
+  background: rgba(6, 18, 22, 0.8);
+  color: var(--ink);
+  backdrop-filter: blur(8px);
+  position: relative;
+}
+#lobby-extras > button:hover { background: rgba(127, 209, 185, 0.16); color: var(--ink); }
+#lobby-extras .x-title { font-size: 12px; font-weight: 800; letter-spacing: 3px; color: var(--accent); }
+#lobby-extras .x-sub { font-size: 10px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* a little dot when something is waiting to be collected */
+#lobby-extras > button.waiting::after { content: ""; position: absolute; top: 6px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: #ffd23a; box-shadow: 0 0 8px #ffd23a; }
+html[lang="ar"] #lobby-extras > button { align-items: flex-end; text-align: right; }
+html[lang="ar"] #lobby-extras > button.waiting::after { right: auto; left: 7px; }
+@media (max-height: 520px) {
+  #lobby-extras { gap: 6px; }
+  #lobby-extras > button { padding: 6px 9px; }
+  #lobby-extras .x-title { font-size: 10px; letter-spacing: 2px; }
+  #lobby-extras .x-sub { font-size: 9px; }
+}
+
 /* the privacy policy and account deletion, reachable from inside the game (Google Play asks for it) */
 #legal { z-index: 75; } /* over the sign-in panel it can be opened from */
 #legal .legal-panel { width: min(760px, 94vw); height: min(86vh, 900px); display: flex; flex-direction: column; gap: 10px; padding: 12px; }

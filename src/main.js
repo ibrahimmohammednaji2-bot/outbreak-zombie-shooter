@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { FREE_FOR_EVERYONE } from "./free.js";
 import { IN_PLAY_APP } from "./platform.js";
 import { createTutorial } from "./tutorial.js";
+import { emit, extraSettingsHtml, extraSettingsClick } from "./events.js";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
@@ -5920,6 +5921,7 @@ const DEVICE_KEY = "za:device";
 
 /* the tour and the coached first game (src/tutorial.js), made once the page is up */
 let tut = null;
+let pointsSeen = 0; // for the "points:spent" event
 const _tutDir = new THREE.Vector3();
 let touchMode = false;
 
@@ -6439,6 +6441,7 @@ function shootOne(w, second, free = false) {
   kickAim(w);
   sfx.shot(w);
   tut?.note("shot");
+  emit("shot", { weaponId: curSlot()?.id });
 
   if (w.wind) {
     windBlast(w);
@@ -7075,6 +7078,7 @@ function killZombie(z) {
   // when it is finished off, not every time it falls over.
   if (z.kind === "reviver" && !z.finished) return;
   game.kills++;
+  emit("zombie:kill", { kind: z.kind, head: !!z.killedByHead, knifed: !!z.knifed, weaponId: curSlot()?.id, wave: game.wave, mapId: game.mapId });
   maybeDrop(z.group.position);
   curSlot().reserve = Math.min(400, curSlot().reserve + curWeapon().pickup);
   trimCorpses();
@@ -7090,6 +7094,7 @@ function damageZombie(z, amount, head, dir, point) {
     sfx.headshot();
     addPoints(PTS_KILL);
     game.kills++;
+    emit("zombie:kill", { kind: z.kind, head: !!head, knifed: false, weaponId: curSlot()?.id, wave: game.wave, mapId: game.mapId });
     maybeDrop(z.group.position);
     curSlot().reserve = Math.min(400, curSlot().reserve + curWeapon().pickup);
     trimCorpses();
@@ -7105,7 +7110,10 @@ function damageZombie(z, amount, head, dir, point) {
   // the spray is gone in half a second; this is what runs out of the hole
   if (point) bleedFrom(point, head ? 5 : 3);
   head ? sfx.headshot(point) : sfx.flesh(point);
-  if (z.hp <= 0) killZombie(z);
+  if (z.hp <= 0) {
+    z.killedByHead = !!head; // for whoever hears about the kill
+    killZombie(z);
+  }
 }
 
 /* ── skin powers ─────────────────────────────────────────────── */
@@ -7173,6 +7181,7 @@ function activatePower() {
 
   for (const part of p.parts) applyPowerPart(part);
   tut?.note("power");
+  emit("power");
 
   sfx.unlock();
   toast(p.name.toUpperCase());
@@ -7501,6 +7510,7 @@ function heroZ() {
   if (game.time - hero.zAt < 0.18) return;
   hero.zAt = game.time;
   tut?.note("ability");
+  emit("ability");
 
   const k = heroKey();
   if (k === "starfish") heroRay("icecream");
@@ -9067,6 +9077,7 @@ function startWave(n) {
   game.spawnTimer = 0;
   banner(`WAVE ${n}`);
   syncHud();
+  emit("wave:start", { wave: n });
 }
 
 // ── movement + collision ─────────────────────────────────────────
@@ -9875,6 +9886,7 @@ function hurtPlayer(amount, by) {
   }
   if (by) game.killedBy = by; // whoever lands the last blow gets named
   player.hp -= amount;
+  emit("player:hurt", { amount, hp: player.hp, maxHp: player.maxHp, by });
   player.lastHit = game.time;
   sfx.hurt();
   ui.vignette.style.opacity = "0.85";
@@ -9916,6 +9928,8 @@ function animate() {
     // the coin road only counts time actually spent playing
     addPlayTime(dt);
     tut?.update(dt);
+    if (game.points < pointsSeen) emit("points:spent", { amount: pointsSeen - game.points });
+    pointsSeen = game.points;
 
     if (player.alive) {
       settleAimKick(dt);
@@ -9964,6 +9978,7 @@ function animate() {
         game.intermission = 4;
         sfx.waveClear();
         banner(`WAVE ${game.wave} CLEARED`, 2600);
+        emit("wave:clear", { wave: game.wave });
         // the Money Crab's friends go home with the round
         if (dismissFriends()) toast("YOUR ZOMBIE FRIENDS WENT HOME");
         player.hp = Math.min(player.maxHp, player.hp + 25);
@@ -11958,11 +11973,13 @@ function settingsHtml() {
         // each language is named in itself, so it is never translated
         (l) => `<button class="opt ${i18n.lang === l.id ? "on" : ""}" data-lang="${l.id}"><span class="t" data-no-tr>${l.name}</span></button>`,
       ).join("")}
-    </div>`;
+    </div>
+    ${extraSettingsHtml()}`;
 }
 
 /* A click on that block, from either place. True if it was one of its buttons. */
 function handleSettingsClick(el) {
+  if (extraSettingsClick(el)) return true;
   if (el.dataset.gfx) {
     setGraphics(Number(el.dataset.gfx));
     return true;
@@ -12097,6 +12114,7 @@ $("settings-btn").addEventListener("click", () => {
 
 function toLobby() {
   tut?.stop();
+  emit("lobby");
   inLobby = true;
   setAmbient(null);
   ambientNow = null;
@@ -12276,6 +12294,7 @@ function resetGame() {
 function winGame() {
   if (game.over) return;
   tut?.stop();
+  emit("run:end", { wave: WIN_WAVE, kills: game.kills, mapId: game.mapId, won: true });
   quest.won = true;
   game.over = true;
   game.running = false;
@@ -12303,6 +12322,7 @@ $("won-menu")?.addEventListener("click", () => {
 
 function endGame() {
   tut?.stop();
+  emit("run:end", { wave: game.wave, kills: game.kills, mapId: game.mapId, won: false });
   const h1 = ui.dead.querySelector("h1");
   h1.textContent = game.killedBy ? `KILLED BY ${game.killedBy.toUpperCase()}` : "YOU DIED";
   h1.className = "red";
@@ -12323,6 +12343,8 @@ $("play-btn").addEventListener("click", () => {
   resetGame();
   beginPlay();
   tut?.newRun();
+  pointsSeen = game.points;
+  emit("run:start", { mapId: game.mapId, startWave: game.wave, coached: !!tut?.coaching() });
 });
 
 $("resume-btn").addEventListener("click", beginPlay);
@@ -12346,6 +12368,8 @@ $("retry-btn").addEventListener("click", () => {
   resetGame();
   beginPlay();
   tut?.newRun();
+  pointsSeen = game.points;
+  emit("run:start", { mapId: game.mapId, startWave: game.wave, coached: !!tut?.coaching() });
 });
 
 // Clicking it only works while the pointer is free — during play the mouse is
