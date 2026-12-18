@@ -102,8 +102,9 @@ export function poseZombie(rig, s, ps, time) {
   const b = rig.bones;
   rig.reset();
   const kind = s.kind;
-  const big = kind === "bigdude" || kind === "fat";
-  const fast = kind === "runner" || kind === "finisher";
+  // a persona can ask for either gait too: the leaper runs, a wave boss lumbers (src/enemies.js)
+  const big = kind === "bigdude" || kind === "fat" || !!ps.big;
+  const fast = kind === "runner" || kind === "finisher" || !!ps.fast;
   const t = time + ps.seed;
 
   if (s.crawler) return crawlPose(rig, s, ps, t);

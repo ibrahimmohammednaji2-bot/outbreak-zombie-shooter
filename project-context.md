@@ -125,6 +125,16 @@ feature, never like a startup crash.
   the sights up too. `read()` carries older saved shapes over. Both are worked out in the frame loop beside the
   trigger, so they apply on a tablet as well as with a mouse.
 - Points: 10 a hit, 60 a kill, 130 for a knife kill, doubled by the drop.
+- **The plated zombie, the leaper, the spitter and the wave bosses** live in
+  `src/enemies.js` and the `src/enemy-*.js` files beside it, merged into
+  `ZOMBIE_TYPES`. A boss joins every tenth wave and is one of the wave.
+  - **Hurt zombies through `damageZombie`, `hurtQuietly` or `killZombie`.**
+    Those call `hitTaken` (the plates, and a boss losing at most 5% to one
+    blow) and `shrugsOffKill` (a "kills anything" — nuke, revive, roll — takes
+    6% of a boss instead). A new path that writes `z.hp` itself lets an
+    instant kill or a friend's blow drop a boss in one hit.
+  - A kind with `z.special` may take over its own frame (`specialStep`): while
+    it does, updateZombies leaves it alone — no walking, no stuck-watch.
 
 ### Arabic
 

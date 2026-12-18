@@ -549,6 +549,117 @@ export function playDig(pos) {
   for (let i = 0; i < 5; i++) hiss(dest, t + rnd(0.05, 0.5), 0.05, "bandpass", rnd(900, 1800), 2, 0.12, 0.002);
 }
 
+/*
+ * The new enemies (src/enemies.js and the enemy-*.js files): a round glancing
+ * off armour, acid spat, landing and burning, a leap and its landing, and a
+ * boss — its roar, its arrival and its fall. Built from the same two parts as
+ * everything else, so they sit in the mix rather than on top of it.
+ */
+export function playCue(pos, kind) {
+  if (!live()) return;
+  const ctx = A.ctx;
+  const t = ctx.currentTime;
+  if (kind === "ting") {
+    // a ricochet off steel: a click, and a ring that dies fast
+    const d = outlet(pos, 0.15);
+    hiss(d, t, 0.025, "highpass", 4200, 1, 0.35, 0.0005);
+    sweep(d, t, 0.22, "sine", rnd(2300, 2700), rnd(1900, 2200), 0.15);
+    sweep(d, t + 0.004, 0.16, "triangle", rnd(3600, 4100), rnd(3300, 3600), 0.06);
+  } else if (kind === "gurgle") {
+    // a mouthful being brought up
+    const d = outlet(pos, 0.15);
+    for (let i = 0; i < 5; i++) hiss(d, t + i * 0.09, 0.07, "bandpass", rnd(280, 620), 5, 0.3, 0.004);
+    sweep(d, t, 0.5, "sawtooth", 90, 150, 0.05, 0.08);
+  } else if (kind === "spit") {
+    const d = outlet(pos, 0.15);
+    hiss(d, t, 0.16, "bandpass", 1150, 1.4, 0.5, 0.004, 420);
+    sweep(d, t, 0.14, "sine", 260, 90, 0.25);
+  } else if (kind === "splat") {
+    const d = outlet(pos, 0.12);
+    hiss(d, t, 0.12, "lowpass", 700, 0.8, 0.55, 0.002);
+    hiss(d, t + 0.03, 0.6, "highpass", 5200, 0.7, 0.14, 0.02);
+  } else if (kind === "sizzle") {
+    const d = outlet(pos, 0.08);
+    hiss(d, t, 0.32, "highpass", 4800, 0.6, 0.18, 0.01);
+    for (let i = 0; i < 3; i++) hiss(d, t + rnd(0, 0.25), 0.02, "bandpass", rnd(2500, 4000), 3, 0.08, 0.001);
+  } else if (kind === "whoosh") {
+    const d = outlet(pos, 0.1);
+    hiss(d, t, 0.38, "bandpass", 380, 1.1, 0.4, 0.05, 1500);
+  } else if (kind === "thud") {
+    const d = outlet(pos, 0.2);
+    hiss(d, t, 0.22, "lowpass", 300, 0.8, 0.8, 0.002, 120);
+    sweep(d, t, 0.3, "sine", 75, 34, 0.75);
+  } else if (kind === "roar") {
+    // a throat the size of a car: three detuned saws through low formants, breath, and a rattle
+    const dur = 1.7;
+    const d = outlet(pos, 0.5);
+    const vca = ctx.createGain();
+    envelope(vca.gain, t, 0.16, 1.5, dur * 0.45, dur * 0.5);
+    vca.connect(d);
+    const mix = ctx.createGain();
+    for (const [f, q] of [[300, 3], [720, 5], [1900, 7]]) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = f;
+      bp.Q.value = q;
+      mix.connect(bp).connect(vca);
+    }
+    for (const mul of [1, 1.013, 0.497]) {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(42 * mul, t);
+      o.frequency.linearRampToValueAtTime(58 * mul, t + 0.35);
+      o.frequency.exponentialRampToValueAtTime(34 * mul, t + dur);
+      const og = ctx.createGain();
+      og.gain.value = 2.4;
+      o.connect(og).connect(mix);
+      o.start(t);
+      o.stop(t + dur + 0.3);
+    }
+    const br = ctx.createBufferSource();
+    br.buffer = A.noise;
+    const bf = ctx.createBiquadFilter();
+    bf.type = "bandpass";
+    bf.frequency.value = 650;
+    bf.Q.value = 0.9;
+    const bg = ctx.createGain();
+    bg.gain.value = 0.9;
+    br.connect(bf).connect(bg).connect(vca);
+    br.start(t, Math.random() * 2, dur + 0.4);
+    const rat = ctx.createOscillator();
+    rat.frequency.value = rnd(24, 32);
+    const rg = ctx.createGain();
+    rg.gain.value = 0.55;
+    rat.connect(rg).connect(vca.gain);
+    rat.start(t);
+    rat.stop(t + dur + 0.3);
+    sweep(d, t, dur, "sine", 38, 28, 0.5, 0.2);
+  } else if (kind === "boss") {
+    // something very heavy arriving: a deep blow, and a low horn of a groan sliding down under it
+    const d = outlet(null, 0.45);
+    sweep(d, t, 1.4, "sine", 62, 26, 0.9, 0.004);
+    hiss(d, t, 1.6, "lowpass", 420, 0.7, 0.7, 0.01, 70);
+    const o = ctx.createOscillator();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(96, t + 0.15);
+    o.frequency.exponentialRampToValueAtTime(48, t + 1.9);
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 520;
+    const og = ctx.createGain();
+    envelope(og.gain, t + 0.15, 0.25, 0.22, 0.6, 0.9);
+    o.connect(lp).connect(og).connect(d);
+    o.start(t + 0.15);
+    o.stop(t + 2.1);
+  } else if (kind === "fall") {
+    // the boss coming down: a long collapse, and the crack of it hitting the ground
+    const d = outlet(pos, 0.5);
+    hiss(d, t, 1.8, "lowpass", 380, 0.7, 1.1, 0.05, 60);
+    sweep(d, t + 0.35, 0.9, "sine", 70, 26, 1.0, 0.004);
+    for (let i = 0; i < 6; i++) hiss(d, t + 0.3 + rnd(0, 0.5), 0.06, "bandpass", rnd(600, 1400), 2, 0.2, 0.002);
+  }
+}
+
 export function playHurt() {
   if (!live()) return;
   const t = A.ctx.currentTime;

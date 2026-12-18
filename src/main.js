@@ -3,6 +3,7 @@ import { FREE_FOR_EVERYONE } from "./free.js";
 import { IN_PLAY_APP } from "./platform.js";
 import { createTutorial } from "./tutorial.js";
 import { emit, extraSettingsHtml, extraSettingsClick } from "./events.js";
+import { NEW_KINDS, NEW_BUILDS, kindChance, nextKind, onSpawned, specialStep, hitTaken, shrugsOffKill, updateEnemies, wireEnemies, enemyTools } from "./enemies.js";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
@@ -4230,6 +4231,7 @@ const ZOMBIE_BUILD = {
   runner: "slim",
   finisher: "slim",
   hopper: "slim",
+  ...NEW_BUILDS, // the plated zombie, the leaper, the spitter and the bosses (src/enemies.js)
 };
 
 function buildZombie(kind) {
@@ -4259,6 +4261,8 @@ const ZOMBIE_TYPES = {
   reviver:  { chance: 0.01,  hp: 100, speed: 1.75, dmg: 33,  scale: 1,    label: "a Reviver", boss: true },
   marksman: { chance: 0.01,  hp: 120, speed: 1.6,  dmg: 70,  scale: 1,    label: "the Marksman", boss: true, sniper: true },
   walker:   { chance: 0,     hp: 100, speed: 1.75, dmg: 33,  scale: 1,    label: "a walker" },
+  // the plated zombie, the leaper, the spitter and the wave bosses (src/enemies.js)
+  ...NEW_KINDS,
 };
 
 /*
@@ -4272,8 +4276,10 @@ function rollKind() {
   const r = Math.random();
   let acc = 0;
   for (const [id, t] of Object.entries(ZOMBIE_TYPES)) {
-    if (!t.chance) continue;
-    acc += Math.min(t.chance * rarity, t.chance * 4);
+    // a newer kind comes in from its own wave, rare at first (src/enemies.js)
+    const chance = kindChance(t, game.wave);
+    if (!chance) continue;
+    acc += Math.min(chance * rarity, chance * 4);
     if (r < acc) return id;
   }
   return "walker";
@@ -4391,8 +4397,9 @@ function digOutZombie(z) {
   sfx.dig(new THREE.Vector3(x, 0.3, zz));
 }
 
-function spawnZombie(wave) {
-  const kind = wave >= 3 ? rollKind() : "walker";
+function spawnZombie(wave, forceKind = null) {
+  // a kind asked for by name (a boss's call), the wave's boss when it is due (src/enemies.js), or a roll
+  const kind = forceKind ?? nextKind(wave) ?? (wave >= 3 ? rollKind() : "walker");
   const type = ZOMBIE_TYPES[kind];
 
   const model = buildZombie(kind);
@@ -4491,6 +4498,7 @@ function spawnZombie(wave) {
     hitboxes.push(hb);
   }
   zombies.push(z0);
+  onSpawned(z0); // a new kind's own pieces and state (src/enemies.js)
   return z0;
 }
 
@@ -7068,6 +7076,8 @@ function swing(w) {
 
 function killZombie(z) {
   if (z.dying > 0) return;
+  // a boss is not dropped by something that simply kills: it takes a share instead (src/enemies.js)
+  if (shrugsOffKill(z)) return;
   if (Math.random() < 0.55) sfx.zombieDeath(new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1.4, z.group.position.z), z.persona?.seed / 100);
   if (powerActive("vamp")) player.hp = Math.min(player.maxHp, player.hp + powerAmount("vamp"));
   // a kit that feeds on every kill
@@ -7101,15 +7111,24 @@ function damageZombie(z, amount, head, dir, point) {
     return;
   }
   if (z.dying > 0) return; // a body cannot be killed twice
-  z.hp -= bonusActive("instakill")
-    ? z.maxHp
-    : amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage();
+  // the plated zombie's armour, and the most a boss loses to one blow (src/enemies.js)
+  const insta = bonusActive("instakill");
+  z.hp -= hitTaken(
+    z,
+    insta ? z.maxHp : amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage(),
+    dir,
+    point,
+    insta,
+  );
   z.flash = 1;
   z.flinchSide = Math.random() < 0.5 ? 1 : -1;
-  spatter(point, dir, head ? 14 : 7);
-  // the spray is gone in half a second; this is what runs out of the hole
-  if (point) bleedFrom(point, head ? 5 : 3);
-  head ? sfx.headshot(point) : sfx.flesh(point);
+  // a round that glanced off armour threw sparks instead (src/enemies.js)
+  if (!z.glanced) {
+    spatter(point, dir, head ? 14 : 7);
+    // the spray is gone in half a second; this is what runs out of the hole
+    if (point) bleedFrom(point, head ? 5 : 3);
+    head ? sfx.headshot(point) : sfx.flesh(point);
+  }
   if (z.hp <= 0) {
     z.killedByHead = !!head; // for whoever hears about the kill
     killZombie(z);
@@ -7264,8 +7283,9 @@ function drawMinimap() {
     // a Money Crab friend is gold here as it is in the street
     if (z.friend) dot(z.group.position.x, z.group.position.z, "#ffd23a", 3);
     if (!stillFighting(z)) continue;
-    const boss = ZOMBIE_TYPES[z.kind]?.boss;
-    dot(z.group.position.x, z.group.position.z, boss ? "#ff9d3b" : "#ff4a4a", boss ? 4 : 2.6);
+    const t = ZOMBIE_TYPES[z.kind];
+    // a wave's boss brings its own colour and size (src/enemies.js)
+    dot(z.group.position.x, z.group.position.z, t?.dot ?? (t?.boss ? "#ff9d3b" : "#ff4a4a"), t?.dotSize ?? (t?.boss ? 4 : 2.6));
   }
   if (prisoner.alive) dot(prisoner.x, prisoner.z, "#6fd3ff", 4);
 
@@ -7628,6 +7648,8 @@ function heroRay(kind) {
  * third of its health a blow, and goes home when the round ends.
  */
 function makeFriend(z) {
+  // a wave's boss will not be turned (src/enemies.js)
+  if (z.waveBoss) return toast("THE BOSS CANNOT BE TURNED");
   z.friend = true;
   z.hp = z.maxHp;
   z.para = 0;
@@ -7841,7 +7863,8 @@ function showSingRing(on) {
 /** Damage that skips the blood and the sound: for the song, which lands many times a second. */
 function hurtQuietly(z, amount) {
   if (z.dying > 0 || z.friend) return;
-  z.hp -= amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage();
+  // a boss loses no more than its share to one blow (src/enemies.js)
+  z.hp -= hitTaken(z, amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage(), null, null, false);
   z.flash = Math.max(z.flash, 0.35);
   if (z.hp <= 0) killZombie(z);
 }
@@ -9483,6 +9506,9 @@ function updateZombies(dt) {
       continue;
     }
 
+    // a new kind's own move — a leap, a spit, a boss's attack — takes the frame (src/enemies.js)
+    if (z.special && specialStep(z, dt, hordeK)) continue;
+
     // Contact kill: anything that reaches you dies where it stands.
     // Ghost: they lose you entirely and wander off on their own bearing.
     const hidden = powerActive("cloak") || kitOn("vanish");
@@ -9866,6 +9892,51 @@ function updateZombies(dt) {
   }
 }
 
+/*
+ * What the new enemies (src/enemies.js) need of the engine. A function, called
+ * the first time a game needs it, so nothing named here has to exist yet when
+ * this line runs.
+ */
+wireEnemies(() => ({
+  scene,
+  camera,
+  zombies,
+  player,
+  game,
+  fx,
+  sfx,
+  half: () => HALF,
+  STEP,
+  PLAYER_R,
+  BURIED,
+  RISE_TIME,
+  MAX_LIVE: MAX_LIVE_CAP,
+  COINS_PER_WAVE,
+  near,
+  overlapsBox,
+  pathBlocked,
+  pushOut,
+  groundHeightAt,
+  inLava,
+  onBus: (x, z) => !!busCollide({ x, y: 0, z }, 1.5),
+  riding: () => bus.riding,
+  spawnZombie,
+  rollKind,
+  liveCount,
+  startWave,
+  label: (kind) => ZOMBIE_TYPES[kind]?.label ?? "a zombie",
+  hurtPlayer,
+  hurtFriend,
+  earnCoins,
+  banner,
+  toast,
+  syncHud,
+  hidden: () => powerActive("cloak") || kitOn("vanish"),
+  lure: () => (lureActive() ? lure : null),
+  frozenAll: () => powerActive("freeze"),
+  tutHolding: () => !!tut?.holdingSpawns(),
+}));
+
 function hurtPlayer(amount, by) {
   if (powerActive("shield")) return; // Bulwark: nothing gets through at all
   if (heroUntouchable()) return; // rolling, or up in the air on a Rocket Rescue
@@ -9937,6 +10008,7 @@ function animate() {
     }
 
     updateZombies(dt);
+    updateEnemies(dt); // acid, the bosses' moves, the boss bar (src/enemies.js)
 
     /*
      * Dropping in on wave 500 with fifty thousand points and no map open is
@@ -13652,6 +13724,8 @@ if (import.meta.env.DEV) {
     power,
     toLobby,
     beginPlay,
+    // the new enemies: spawn one of a kind next to you, start a boss wave (src/enemies.js)
+    enemies: enemyTools,
   };
 }
 

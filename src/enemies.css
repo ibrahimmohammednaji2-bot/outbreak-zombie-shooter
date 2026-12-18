@@ -1,0 +1,108 @@
+/*
+ * The boss's health bar, and "BOSS DEFEATED" in its place (src/enemy-boss.js).
+ *
+ * Under the points line and the power-up row, in the middle on a laptop or a
+ * tablet. On a phone on its side the middle of the top is taken (the points
+ * line, the row of small buttons under the map), so it sits under your own
+ * health bar, on the left, clear of the buttons. While the tutorial's coach card
+ * is up it moves below the card (set from JS). Never takes a tap.
+ */
+#boss-bar,
+#boss-done {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(520px, 44vw);
+  pointer-events: none;
+  z-index: 1;
+}
+
+#boss-bar .bb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+#boss-bar .bb-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 4px;
+  color: #ff7a5a;
+  text-shadow: 0 0 12px rgba(255, 70, 40, 0.55), 0 2px 4px rgba(0, 0, 0, 0.9);
+}
+#boss-bar .bb-act {
+  flex: none;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #ffd23a;
+  animation: bb-warn 0.45s ease-in-out infinite alternate;
+}
+#boss-bar .bb-act:empty { display: none; }
+@keyframes bb-warn { from { opacity: 1; } to { opacity: 0.45; } }
+
+#boss-bar .bb-track {
+  position: relative;
+  height: 11px;
+  border-radius: 3px;
+  overflow: hidden;
+  direction: ltr; /* it drains toward the left in either language, like your own */
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 122, 90, 0.6);
+  box-shadow: 0 0 14px rgba(255, 60, 30, 0.25);
+}
+#boss-bar .bb-lag,
+#boss-bar .bb-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  will-change: transform;
+}
+/* what it has just lost, catching up a moment later */
+#boss-bar .bb-lag { background: rgba(255, 236, 200, 0.6); transition: transform 0.7s ease-out 0.3s; }
+#boss-bar .bb-fill { background: linear-gradient(90deg, #7a0c10, #d8302a 55%, #ff7a3a); transition: transform 0.12s linear; }
+
+#boss-done { text-align: center; }
+#boss-done .bd-title {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 8px;
+  color: #ffd23a;
+  text-shadow: 0 0 18px rgba(255, 190, 40, 0.6), 0 2px 6px rgba(0, 0, 0, 0.9);
+  animation: bd-in 0.5s ease-out;
+}
+#boss-done .bd-pay { margin-top: 4px; font-size: 14px; font-weight: 700; letter-spacing: 3px; color: #fff3c4; }
+@keyframes bd-in { from { opacity: 0; transform: scale(1.35); } to { opacity: 1; transform: scale(1); } }
+
+/* a phone on its side: under your health, on the left, clear of the buttons under the map */
+@media (max-height: 520px) {
+  body.touch #boss-bar,
+  body.touch #boss-done {
+    top: 80px;
+    left: 92px;
+    transform: none;
+    width: min(278px, calc(100vw - 92px - 330px));
+  }
+  body.touch #boss-bar .bb-name { font-size: 11px; letter-spacing: 2px; }
+  body.touch #boss-bar .bb-act { font-size: 10px; letter-spacing: 1px; }
+  body.touch #boss-bar .bb-track { height: 8px; }
+  body.touch #boss-done { text-align: left; }
+  body.touch #boss-done .bd-title { font-size: 20px; letter-spacing: 4px; }
+  body.touch #boss-done .bd-pay { font-size: 11px; letter-spacing: 1px; }
+}
+
+/* Arabic reads from the right; the bar itself still drains the way your health does */
+html[lang="ar"] #boss-bar .bb-head { direction: rtl; }
+html[lang="ar"] #boss-done { direction: rtl; }
+html[lang="ar"] #boss-bar .bb-name { font-size: 15px; }
+@media (max-height: 520px) {
+  html[lang="ar"] body.touch #boss-bar .bb-name { font-size: 12px; }
+  html[lang="ar"] body.touch #boss-done { text-align: right; }
+}

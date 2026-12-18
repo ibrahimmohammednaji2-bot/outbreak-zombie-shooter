@@ -19,6 +19,8 @@
  *   power         {}                              the skin's E power went off
  *   ability       {}                              the skin's Z ability went off
  *   lobby         {}                              back on the main screen
+ *   boss:spawn    { boss, wave }                  a wave's boss came up (src/enemy-boss.js)
+ *   boss:kill     { boss, wave }                  …and went down; its zombie:kill came first
  *
  * And one registry the menus read, so a feature can add to the settings panel
  * (shown on the main screen and in the pause menu) without editing it. The
