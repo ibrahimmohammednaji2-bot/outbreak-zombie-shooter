@@ -132,7 +132,18 @@ feature, never like a startup crash.
     Those call `hitTaken` (the plates, and a boss losing at most 5% to one
     blow) and `shrugsOffKill` (a "kills anything" — nuke, revive, roll — takes
     6% of a boss instead). A new path that writes `z.hp` itself lets an
-    instant kill or a friend's blow drop a boss in one hit.
+    instant kill or a friend's blow drop a boss in one hit — the Shock/Blast
+    E powers and Thorns did exactly that until they were put through
+    `hitTaken`.
+  - **`hurtQuietly` is every hero power's damage** (Z moves, machines, the
+    song, pools, swarms), and on a boss it also goes through `powerTaken`:
+    powers can take `BOSS.powerShare` (20%) of a boss in a burst, refilling
+    over `BOSS.powerWindow` (10 s). Without it twelve ghost lights at 5% a
+    blow took a whole boss in one Z press. Guns are not counted. A power that
+    blows things up must say so — `explode(..., { power: true })`, a
+    projectile with `power: true`, `damageZombie(..., true)` for a friend's
+    fist — and a boss's shrug (a nuke, a roll, a charge) counts too. Meteors
+    were the leak: Lava Golem took a whole boss through `explode`.
   - A kind with `z.special` may take over its own frame (`specialStep`): while
     it does, updateZombies leaves it alone — no walking, no stuck-watch.
 
@@ -244,6 +255,23 @@ Rules that are easy to break:
   - A freeze from an earlier power stops all zombie attacks.
   - The game clock runs slower than real time. Measure against `game.time`,
     not the wall clock.
+- **The twelve originals (`src/original-heroes.js`, specialop-100 to 111)**
+  come after the eighty-nine and before Custom, so no existing id moved, and
+  they are in the Play app too (they are not in `NOT_IN_PLAY_APP`). They
+  brought their own costume parts (kit-costume.js, after "the twelve
+  originals"), twelve Z step kinds (`STEP_TEXT`, and main.js "the twelve
+  originals' moves") and four E effects only they carry (`gust`, `wisp`,
+  `puppet`, `broadside` in skins.js `EFFECTS` — in no rarity's pool). Their
+  Arabic is in their own file, through `addArabic`.
+  - Some parts move (a turning key, circling bees, a lantern that hangs
+    straight): `onBeforeRender` on one of their meshes, from the clock. Never
+    allocate in those.
+  - **The payment server has to know about them**: `SKIN_ID` in
+    server/server.js takes up to three digits and `SKIN_COUNT.specialop` is
+    112. A thirteenth original means raising that count, and the server only
+    picks it up when it is redeployed on Render.
+  - Puppet never takes a wave's boss (it picks the biggest zombie that is not
+    one), and Gust goes through `hitTaken` like Shock and Blast.
 
 ## The graphics layer (`src/gfx/`)
 

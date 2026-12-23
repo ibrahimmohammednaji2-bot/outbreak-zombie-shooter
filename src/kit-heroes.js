@@ -30,7 +30,7 @@
 /** Tiny Genius's machines, by id, as one particular one is named in a description. */
 export const MACHINE_NAME = { turret: "Laser Turret", ice: "Ice Box", magnet: "Zombie Magnet", rockets: "Rocket Box", fixit: "Fix-It Station" };
 
-/* ── the moves one Z press can set off, in words ── */
+/* ── the moves one Z press can set off, in words (the last twelve kinds came with src/original-heroes.js) ── */
 
 export const STEP_TEXT = {
   nova: (s) => `blasts everything within ${s.r} m for ${s.m}× a zombie's health`,
@@ -63,6 +63,19 @@ export const STEP_TEXT = {
   swallow: (s) => `swallows the ${s.n} nearest zombies whole and heals you ${s.h} for each`,
   drain: (s) => `drains the ${s.n} nearest zombies for ${s.m}× a zombie's health each and heals you as much`,
   boulder: (s) => `rolls ${s.n} boulders that flatten everything in their way`,
+  // the moves the twelve originals brought (src/original-heroes.js)
+  ring: (s) => `raises a ring of ${s.n} pools of ${s.what} ${s.r} m round you for ${s.t} seconds, each burning for ${s.dps} a second`,
+  chain: (s) => `sends lightning leaping from zombie to zombie through ${s.n} of them, ${s.m}× a zombie's health each`,
+  lob: (s) => `throws ${s.what} ${s.d} m ahead that splashes every zombie within ${s.r} m for ${s.m}× a zombie's health and freezes them for ${s.t} seconds`,
+  clockstop: (s) => `stops the clock for every zombie within ${s.r} m for ${s.t} seconds, then hits them all at once for ${s.m}× a zombie's health`,
+  wisps: (s) => `sends out ${s.n} ghost lights that hunt zombies down and burn each one they reach for ${s.m}× a zombie's health`,
+  trail: (s) => `leaves a wall of light behind you for ${s.t} seconds that stays ${s.life} seconds and burns every zombie touching it for ${s.dps} a second`,
+  swarm: (s) => `lets loose a swarm of bees for ${s.t} seconds that chases the zombies and stings everything in it for ${s.dps} a second`,
+  whirlwind: (s) => `whips up a whirlwind ahead of you for ${s.t} seconds that drags in every zombie within ${s.r} m and grinds them for ${s.dps} a second`,
+  spikes: (s) => `bursts a line of ${s.n} crystal spikes out of the ground ${s.d} m ahead, each throwing the zombies on it up for ${s.m}× a zombie's health`,
+  tangle: (s) => `ties every zombie within ${s.r} m to your strings, drags them into one knot for ${s.m}× a zombie's health and holds them for ${s.t} seconds`,
+  anchor: (s) => `drops a giant anchor ${s.d} m ahead that crushes every zombie within ${s.r} m for ${s.m}× a zombie's health and stuns them for ${s.t} seconds`,
+  junk: (s) => `builds a turret out of scrap that fires ${s.rate} shots a second at the nearest zombies for ${s.t} seconds, ${s.m}× a zombie's health each`,
 };
 
 /* ── what a character is all the time, in words ── */

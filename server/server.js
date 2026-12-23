@@ -224,14 +224,14 @@ function prerequisite(item) {
 
 /*
  * Skins are sold by rarity, so the skin rides along — and has to be one of
- * that rarity. Ids are "<rarity>-<n>", made in src/skins.js: twenty each of
- * Special and OP, eleven Special OP. Without this an OP skin could be had at
+ * that rarity. Ids are "<rarity>-<n>", made in src/skins.js: a hundred each
+ * of Special and OP, a hundred and twelve Special OP. Without this an OP skin could be had at
  * the Special price by sending its id. The Special OP "custom" skin has no
  * number, so it can never be bought — the master code is the only way to it.
  */
-const SKIN_COUNT = { special: 100, op: 100, specialop: 100 };
+const SKIN_COUNT = { special: 100, op: 100, specialop: 112 };
 const isSkinItem = (item) => Object.hasOwn(SKIN_COUNT, String(item));
-const SKIN_ID = /^(special|op|specialop)-([0-9]{1,2})$/;
+const SKIN_ID = /^(special|op|specialop)-([0-9]{1,3})$/;
 function validSkinFor(item, skinId) {
   const m = SKIN_ID.exec(String(skinId ?? ""));
   return !!m && m[1] === item && Number(m[2]) < SKIN_COUNT[item];

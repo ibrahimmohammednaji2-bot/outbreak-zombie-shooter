@@ -57,6 +57,8 @@ export const BOSS = {
   gap: [3.4, 5.2], // seconds between moves
   blow: 0.05, // the most of its health any one blow can take
   instaBlow: 0.02, // what an instant-kill round takes, at most
+  powerShare: 0.2, // the most a hero's powers (Z moves, machines, songs) take in a burst,
+  powerWindow: 10, // and the seconds it takes them to be allowed that much again (enemies.js powerTaken)
   shrug: 0.06, // what a "kills anything" takes instead of its life
   shrugEvery: 0.75, // and no more often than this
   radius: 0.8, // for walking: it fits through a doorway the Big Dude cannot

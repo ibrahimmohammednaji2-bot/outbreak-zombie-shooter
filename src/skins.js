@@ -6,10 +6,12 @@
  * capes — and carries one power on a sixty second cooldown.
  *
  * And an eighth, Special OP: eleven hand-made skins (HEROES, below) that
- * carry a power of their own on top of the E one — always on, or on Z — plus
- * the Custom skin, whose E power is whatever you type, unlocked only by the
- * master code. What those powers do in a fight is main.js's ("Special OP
- * abilities"); here is only who they are and what they cost.
+ * carry a power of their own on top of the E one — always on, or on Z — then
+ * eighty-nine built from parts (kit-heroes.js) and twelve originals
+ * (original-heroes.js), plus the Custom skin, whose E power is whatever you
+ * type, unlocked only by the master code. What those powers do in a fight is
+ * main.js's ("Special OP abilities"); here is only who they are and what they
+ * cost.
  */
 
 import { readSave, writeSave, restoreLast } from "./account.js";
@@ -19,6 +21,7 @@ import { aedToday } from "./offer.js";
 import { FREE_FOR_EVERYONE } from "./free.js";
 import { IN_PLAY_APP } from "./platform.js";
 import { KIT_HEROES, kitAbility, HERO_Z } from "./kit-heroes.js";
+import { ORIGINAL_HEROES } from "./original-heroes.js";
 
 export const RARITIES = [
   { id: "common", label: "COMMON", colour: "#9aa0a6", cost: 50, currency: "coins", sat: 0.16, light: 0.4 },
@@ -69,6 +72,15 @@ const EFFECTS = {
   thorns:    { amount: (t) => 40 + t * 18,   dur: (t) => 8 + t * 1.4, text: (a, d) => `anything that claws you takes ${a} back for ${d}s` },
   points:    { amount: () => 0,              dur: (t) => 10 + t * 2,  text: (a, d) => `doubles every point you earn for ${d}s` },
   nuke:      { amount: () => 400,            dur: () => 0,            text: () => `kills every zombie on the map, for 400 points` },
+  /*
+   * Four that only the twelve originals carry (src/original-heroes.js). No
+   * rarity's pool draws on them, so no generated skin's power changes; what
+   * they do is in main.js, beside the rest of the Special OP powers.
+   */
+  gust:      { amount: () => 0,              dur: () => 0,            text: (a) => `a gust throws you forward and blows the zombies in front of you back for ${a} damage` },
+  wisp:      { amount: () => 0,              dur: () => 0,            text: (a, d) => `zombies within ten paces of you slow to half speed and burn for ${a} a second for ${d}s` },
+  puppet:    { amount: () => 0,              dur: () => 0,            text: (a, d) => `the biggest zombie near you becomes your puppet and fights for you for ${d}s` },
+  broadside: { amount: () => 0,              dur: () => 0,            text: (a) => `fires seven cannonballs ahead of you that burst for ${a} damage each` },
 };
 
 const FRACTIONAL = new Set(["sprint", "damage", "slowfield", "frenzy", "armour", "regen"]);
@@ -388,6 +400,8 @@ const KIT_STRONG = {
   vamp: [300, 35], thorns: [5000, 35], regen: [100, 30], sprint: [3, 30], slowfield: [0.03, 35], cloak: [0, 35],
   decoy: [0, 35], ammo: [0, 60], steady: [0, 45], points: [0, 60], shock: [8000, 0], heal: [5000, 0],
   refill: [0, 0], nuke: [400, 0],
+  // the twelve originals' own: a gust's blow, a wisp's burn a second, how long a puppet lasts, a cannonball's burst
+  gust: [12000, 0], wisp: [3000, 35], puppet: [0, 40], broadside: [12000, 0],
 };
 const heroCombos = new Set(HEROES.map((h) => h.power.parts.map((p) => p.effect).sort().join("+")));
 function kitPower(i, name, sig) {
@@ -409,6 +423,39 @@ function kitPower(i, name, sig) {
     return [e, a, dur ? Math.round(dur * (0.9 + (i % 3) * 0.1)) : 0];
   });
   return fixedPower(name, list);
+}
+
+/*
+ * The E powers of the twelve originals (src/original-heroes.js). Each names
+ * all five of its effects, chosen to be what the power is called — a Lava
+ * Shield takes the hits and burns what lands them, Wind Up fires faster and
+ * never reloads — at the same strengths, and varied the same way, as the
+ * eighty-nine's. They are drawn after everyone else's, so nothing that was
+ * already made changes; a list some other skin already has (none does) would
+ * be swapped for the next combination nobody has, the way kitPower does it.
+ */
+function originalPower(i, name, effects) {
+  let list = effects;
+  if (heroCombos.has([...list].sort().join("+"))) {
+    const sig = list[0];
+    const rest = combosOf(KIT_POOL.filter((e) => e !== sig), 4);
+    list = null;
+    for (let k = 0; k < rest.length && !list; k++) {
+      const c = [sig, ...rest[(i * 61 + k) % rest.length]];
+      if (!heroCombos.has([...c].sort().join("+"))) list = c;
+    }
+    list ??= effects;
+  }
+  heroCombos.add([...list].sort().join("+"));
+  const f = [1, 1.1, 1.2, 0.9, 1.15][i % 5];
+  return fixedPower(
+    name,
+    list.map((e) => {
+      const [amount, dur] = KIT_STRONG[e];
+      const a = e === "armour" ? Math.min(0.95, amount) : e === "slowfield" ? amount : Math.round(amount * f * 100) / 100;
+      return [e, a, dur ? Math.round(dur * (0.9 + (i % 3) * 0.1)) : 0];
+    }),
+  );
 }
 
 function buildHeroes() {
@@ -443,6 +490,27 @@ function buildHeroes() {
       free: false,
       ability: kitAbility(k.kit),
       power: kitPower(j, k.power[0], k.power[1]),
+    });
+  });
+  // the twelve originals, ids specialop-100 to specialop-111 — still before Custom
+  ORIGINAL_HEROES.forEach((k, j) => {
+    out.push({
+      id: `specialop-${HEROES.length + KIT_HEROES.length + j}`,
+      rarity: "specialop",
+      hero: "kit",
+      kit: k.kit,
+      costume: k.costume,
+      look: k.look ?? { glove: null, sleeve: 0 },
+      name: k.name,
+      skin: k.colours[0],
+      primary: k.colours[1],
+      secondary: k.colours[2],
+      accent: k.colours[3],
+      glow: k.glow ?? 0x103040,
+      gear: [],
+      free: false,
+      ability: kitAbility(k.kit),
+      power: originalPower(KIT_HEROES.length + j, k.power[0], k.power[1]),
     });
   });
   /*

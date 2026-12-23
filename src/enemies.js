@@ -151,6 +151,28 @@ export function hitTaken(z, dmg, dir, point, insta) {
   return dmg;
 }
 
+/*
+ * A hero's powers on a boss — every Z move, a machine, a song, a pool, a swarm:
+ * all the damage main.js's hurtQuietly does. Each blow is already capped by
+ * hitTaken, but a move that lands forty blows (twelve ghost lights, a swarm of
+ * bees) would still take a whole boss in one press. So a boss also keeps a
+ * tally of what powers have taken from it, which drains away over
+ * BOSS.powerWindow seconds; they can take BOSS.powerShare of its health in a
+ * burst, and no more than that share per window for as long as they keep at it.
+ * Guns are not counted: shooting it is the fight.
+ */
+export function powerTaken(z, dmg) {
+  if (!z.waveBoss || !(dmg > 0)) return dmg;
+  const now = E.game.time;
+  const cap = z.maxHp * BOSS.powerShare;
+  const since = Math.max(0, now - (z.powerAt ?? now));
+  z.powerAt = now;
+  z.powerTally = Math.max(0, (z.powerTally ?? 0) - (cap * since) / BOSS.powerWindow);
+  const take = Math.max(0, Math.min(dmg, cap - z.powerTally));
+  z.powerTally += take;
+  return take;
+}
+
 /* Was the round going into its face? By the angle between its facing and the round's way. */
 function inFront(z, dir) {
   const h = Math.hypot(dir.x, dir.z);
@@ -183,7 +205,8 @@ export function shrugsOffKill(z) {
   if (!z.waveBoss || !(z.hp > 0) || !z.ai) return false;
   if (E.game.time - z.ai.killAt >= BOSS.shrugEvery || E.game.time < z.ai.killAt) {
     z.ai.killAt = E.game.time;
-    z.hp -= z.maxHp * BOSS.shrug;
+    // a power's doing (a nuke, a roll, a charge, a boulder), so it counts against what powers may take
+    z.hp -= powerTaken(z, z.maxHp * BOSS.shrug);
     z.flash = 1;
     if (z.hp <= 0) {
       z.hp = 0;

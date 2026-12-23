@@ -3,7 +3,7 @@ import { FREE_FOR_EVERYONE } from "./free.js";
 import { IN_PLAY_APP } from "./platform.js";
 import { createTutorial } from "./tutorial.js";
 import { emit, extraSettingsHtml, extraSettingsClick } from "./events.js";
-import { NEW_KINDS, NEW_BUILDS, kindChance, nextKind, onSpawned, specialStep, hitTaken, shrugsOffKill, updateEnemies, wireEnemies, enemyTools } from "./enemies.js";
+import { NEW_KINDS, NEW_BUILDS, kindChance, nextKind, onSpawned, specialStep, hitTaken, powerTaken, shrugsOffKill, updateEnemies, wireEnemies, enemyTools } from "./enemies.js";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
@@ -6768,7 +6768,7 @@ function explode(pos, radius, dmg, oneShotUntil = 0, colour = null, opts = {}) {
     // some weapons simply erase anything until a given wave, blast included
     const lethal = oneShotUntil > 0 && game.wave < oneShotUntil;
     const hit = lethal ? z.maxHp : dmg * (1 - d / radius);
-    damageZombie(z, hit, false, new THREE.Vector3(0, 1, 0), z.group.position);
+    damageZombie(z, hit, false, new THREE.Vector3(0, 1, 0), z.group.position, !!opts.power);
     if (Math.random() < crawlerChance(z, 1 - d / radius, !!opts.quiet)) makeCrawler(z);
   }
 
@@ -6809,6 +6809,7 @@ function updateProjectiles(dt) {
         p.damage,
         p.oneShotUntil ?? 0,
         p.colour ?? null,
+        { power: !!p.power }, // a hero power's (the fireball, a broadside), not a gun's
       );
       if (p.fireball) fireballLanded(caught);
       scene.remove(p.mesh);
@@ -7094,7 +7095,8 @@ function killZombie(z) {
   trimCorpses();
 }
 
-function damageZombie(z, amount, head, dir, point) {
+/** `power`: the blow is a hero power's (a blast, a thrown fireball, a friend's fist), so a boss tallies it (src/enemies.js powerTaken). */
+function damageZombie(z, amount, head, dir, point, power = false) {
   // shooting a Reviver while it is down is the only way to keep it down
   if (z.dying > 0 && z.kind === "reviver" && !z.finished) {
     z.finished = true;
@@ -7113,13 +7115,14 @@ function damageZombie(z, amount, head, dir, point) {
   if (z.dying > 0) return; // a body cannot be killed twice
   // the plated zombie's armour, and the most a boss loses to one blow (src/enemies.js)
   const insta = bonusActive("instakill");
-  z.hp -= hitTaken(
+  const dealt = hitTaken(
     z,
     insta ? z.maxHp : amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage(),
     dir,
     point,
     insta,
   );
+  z.hp -= power ? powerTaken(z, dealt) : dealt;
   z.flash = 1;
   z.flinchSide = Math.random() < 0.5 ? 1 : -1;
   // a round that glanced off armour threw sparks instead (src/enemies.js)
@@ -7342,7 +7345,8 @@ function applyPowerPart(part) {
       const dz = z.group.position.z - player.pos.z;
       const d = Math.max(0.4, Math.hypot(dx, dz));
       if (d > range) continue;
-      z.hp -= amount * (1 - d / range);
+      // through hitTaken, so a boss loses no more than its share to it (src/enemies.js)
+      z.hp -= hitTaken(z, amount * (1 - d / range), null, null, false);
       z.flash = 1;
       z.group.position.x += (dx / d) * shove;
       z.group.position.z += (dz / d) * shove;
@@ -7353,6 +7357,12 @@ function applyPowerPart(part) {
   }
 
   if (effect === "nuke") nukeTheMap();
+
+  // the four only the twelve original Special OP heroes carry ("the twelve originals' moves");
+  // the fourth, the Wisp Light, works for as long as it lasts, in updateOriginals
+  if (effect === "gust") heroGust(amount);
+  if (effect === "puppet") heroPuppet(part.dur);
+  if (effect === "broadside") heroBroadside(amount);
 }
 
 /*
@@ -7418,6 +7428,8 @@ const hero = {
   kitTimers: {}, // until when each timed move is running (several can be at once),
   kitVals: {}, // the numbers it was started with,
   kitSkin: null, // and for which skin — change skin and they stop
+  gustUntil: 0, // Storm Kite's Gust (an E power): carried forward until then,
+  gustDir: new THREE.Vector3(), // this way
 };
 
 // Tiny Genius's machines on the ground, and the rockets the Rocket Box has in the air
@@ -7496,7 +7508,7 @@ function resetHero() {
   Object.assign(hero, {
     rays: 0, raysMax: 0, machineReadyAt: 0, lastMachine: -1, fixUntil: 0, rollUsed: false, rollUntil: 0, rollReadyAt: 0,
     saveUsed: false, flying: false, singing: false, hasteUntil: 0, zAt: -1,
-    kitReadyAt: 0, kitTimers: {}, kitVals: {}, kitSkin: null,
+    kitReadyAt: 0, kitTimers: {}, kitVals: {}, kitSkin: null, gustUntil: 0,
   });
   clearMachines();
   clearKit();
@@ -7628,7 +7640,7 @@ function heroRay(kind) {
     beam(from, end, 0xffb7d5, 0.16);
     sfx.hero("icecream");
     const ar = weaponById("raygun2");
-    explode(end, ar.projectile.radius * 2, ar.projectile.damage * 5, ar.oneShotUntil, 0xffd2e8, { quiet: true });
+    explode(end, ar.projectile.radius * 2, ar.projectile.damage * 5, ar.oneShotUntil, 0xffd2e8, { quiet: true, power: true });
   } else {
     beam(from, end, 0xffd23a, 0.12);
     sfx.hero("money");
@@ -7697,7 +7709,7 @@ function updateFriend(z, dt) {
       z.attackCd = 0.75;
       z.attackT = 0;
       const at = new THREE.Vector3(foe.group.position.x, (foe.y ?? 0) + 1.2, foe.group.position.z);
-      damageZombie(foe, Math.max(60, foe.maxHp), false, new THREE.Vector3(dx / d, 0.3, dz / d), at);
+      damageZombie(foe, Math.max(60, foe.maxHp), false, new THREE.Vector3(dx / d, 0.3, dz / d), at, true);
     }
   }
   pushOut(g.position, z.radius, z.y);
@@ -7789,6 +7801,7 @@ function throwFireball() {
     colour: 0xff7a1a,
     life: 4,
     fireball: true,
+    power: true,
   });
   sfx.hero("fireball");
 }
@@ -7863,8 +7876,8 @@ function showSingRing(on) {
 /** Damage that skips the blood and the sound: for the song, which lands many times a second. */
 function hurtQuietly(z, amount) {
   if (z.dying > 0 || z.friend) return;
-  // a boss loses no more than its share to one blow (src/enemies.js)
-  z.hp -= hitTaken(z, amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage(), null, null, false);
+  // a boss loses no more than its share to one blow, nor to a hero's powers in a while (src/enemies.js)
+  z.hp -= powerTaken(z, hitTaken(z, amount * (hasPerk("dtap") ? 2 : 1) * (powerActive("damage") ? powerAmount("damage") : 1) * heroDamage(), null, null, false));
   z.flash = Math.max(z.flash, 0.35);
   if (z.hp <= 0) killZombie(z);
 }
@@ -8051,7 +8064,7 @@ const MACHINES = [
     end(m) {
       if (m.ownLure && lure.until <= m.endAt + 0.01) lure.until = 0;
       // everything it pulled in is right on top of it: nothing in the blast gets up
-      explode(new THREE.Vector3(m.group.position.x, m.group.position.y + 0.6, m.group.position.z), MAGNET_BLAST, 0, Infinity, 0xff5a3a);
+      explode(new THREE.Vector3(m.group.position.x, m.group.position.y + 0.6, m.group.position.z), MAGNET_BLAST, 0, Infinity, 0xff5a3a, { power: true });
       banner("BOOM", 900);
     },
   },
@@ -8198,7 +8211,7 @@ function machineRocketBoom(r) {
   const at = r.mesh.position.clone();
   // the one it was sent for does not get up; the ones beside it get the blast
   if (r.target && !(r.target.dying > 0) && r.target.group.position.distanceTo(at) < 2.5) hurtQuietly(r.target, r.target.maxHp * 2);
-  explode(at, 3.2, plainHp() * 2.2, 0, 0xffa040);
+  explode(at, 3.2, plainHp() * 2.2, 0, 0xffa040, { power: true });
   scene.remove(r.mesh);
   r.mesh.geometry.dispose();
   r.mesh.material.dispose();
@@ -8312,6 +8325,22 @@ let kitVolley = null; // rockets still to go
 let kitAuraAt = 0;
 let kitSpinAt = 0;
 let kitStormAt = 0;
+// and the kinds the twelve originals brought (src/original-heroes.js; done further down, "the twelve originals' moves")
+const kitLobs = []; // pots in the air
+const kitClocks = []; // stopped clocks on the ground
+const kitWisps = []; // ghost lights, hunting
+const kitTrail = []; // the pieces of a wall of light
+const kitSwarms = []; // clouds of bees
+const kitWinds = []; // whirlwinds
+const kitSpikes = []; // crystal spikes up out of the ground
+const kitTangles = []; // zombies on strings
+const kitAnchors = []; // anchors falling, landed, hauled back up
+const kitPuppets = []; // the Puppet E power's zombie, on strings from the sky
+let kitTrailFrom = null; // where the wall of light was last laid to
+let kitTrailColour = 0xffffff;
+let kitTrailAt = 0;
+let wispPowerAt = 0;
+let wispRing = null;
 
 const chestAt = () => new THREE.Vector3(player.pos.x, player.pos.y + 1.2 * heroHeight(), player.pos.z);
 const feetAt = () => new THREE.Vector3(player.pos.x, player.pos.y, player.pos.z);
@@ -8617,6 +8646,127 @@ function kitStep(s, colour) {
       sfx.hero("roll");
       break;
     }
+    /* ── the twelve originals' kinds ── */
+    case "ring": {
+      // lava wells up in a ring all round you, out of any wall
+      for (let i = 0; i < s.n; i++) {
+        const a = (i / s.n) * Math.PI * 2;
+        const at = pushOutCopy(new THREE.Vector3(here.x + Math.cos(a) * s.r, here.y, here.z + Math.sin(a) * s.r), 0.5, here.y);
+        at.y = groundHeightAt(at, 0.5, here.y + 0.6);
+        kitPool(at, s.size, s.dps, s.t, colour);
+      }
+      kitRing(here, s.r + s.size, colour, 0.9);
+      fx.explosion(new THREE.Vector3(here.x, here.y + 0.4, here.z), 3, colour);
+      sfx.hero("fireball");
+      break;
+    }
+    case "chain":
+      chainLightning(here, s, colour);
+      break;
+    case "lob": {
+      const { at: land } = aheadOf(s.d);
+      land.y = groundHeightAt(land, 0.5, player.pos.y + 0.6);
+      const pot = makePot();
+      const from = chestAt();
+      from.y += 0.3;
+      pot.position.copy(from);
+      scene.add(pot);
+      kitLobs.push({ mesh: pot, from, to: land, t0: game.time, dur: 0.8, s, colour });
+      sfx.hero("launch");
+      break;
+    }
+    case "clockstop": {
+      const caught = enemiesNear(here, s.r).map((e) => e.z);
+      for (const z of caught) z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + s.t);
+      const dial = makeDial(s.r, colour);
+      dial.group.position.set(here.x, here.y + 0.07, here.z);
+      scene.add(dial.group);
+      kitClocks.push({ ...dial, at: here, caught, t0: game.time, until: game.time + s.t, s, colour });
+      sfx.hero("freeze");
+      break;
+    }
+    case "wisps": {
+      const from = chestAt();
+      for (let i = 0; i < s.n; i++) {
+        const mesh = new THREE.Mesh(WISP_GEO, sharedGlowMat("wisp", colour, 0.95));
+        mesh.position.copy(from);
+        mesh.raycast = () => {};
+        scene.add(mesh);
+        const a = (i / s.n) * Math.PI * 2;
+        kitWisps.push({ mesh, vel: new THREE.Vector3(Math.cos(a) * 7, 2 + (i % 3), Math.sin(a) * 7), target: null, lookAt: 0, hits: s.hits ?? 3, m: s.m, life: 10, ph: i * 1.3, colour });
+      }
+      sfx.hero("freeze");
+      break;
+    }
+    case "trail":
+      kitTimed(s);
+      kitTrailFrom = feetAt();
+      kitTrailColour = colour;
+      break;
+    case "swarm": {
+      const cloud = makeSwarm();
+      scene.add(cloud);
+      kitSwarms.push({ cloud, at: chestAt(), target: null, lookAt: 0, tickAt: 0, until: game.time + s.t, s, seed: Math.random() * 100 });
+      sfx.hero("zap");
+      break;
+    }
+    case "whirlwind": {
+      const { at } = aheadOf(7);
+      at.y = groundHeightAt(at, 0.5, player.pos.y + 0.6);
+      const funnel = makeFunnel(colour);
+      funnel.position.copy(at);
+      scene.add(funnel);
+      kitWinds.push({ mesh: funnel, at, until: game.time + s.t, s, tickAt: 0, colour });
+      sfx.hero("rocket");
+      break;
+    }
+    case "spikes": {
+      // a line of them, zigzagging a little either side, up out of the ground one after the next
+      camera.getWorldDirection(camDir);
+      const flat = Math.hypot(camDir.x, camDir.z) || 1;
+      const dx = camDir.x / flat;
+      const dz = camDir.z / flat;
+      const { at: end } = aheadOf(s.d);
+      const reach = Math.max(2.5, Math.hypot(end.x - here.x, end.z - here.z));
+      for (let i = 0; i < s.n; i++) {
+        const k = 1.4 + (i / Math.max(1, s.n - 1)) * (reach - 1.4);
+        const side = (i % 2 ? 1 : -1) * 0.55;
+        const x = here.x + dx * k - dz * side;
+        const z = here.z + dz * k + dx * side;
+        kitQueue.push({ at: game.time + i * 0.045, run: () => raiseSpike(x, z, here.y, s.m, colour) });
+      }
+      sfx.hero("freeze");
+      break;
+    }
+    case "tangle": {
+      const { at: knot } = aheadOf(5);
+      const caught = enemiesNear(here, s.r).slice(0, 16).map((e) => e.z);
+      const strings = caught.map(() => {
+        const m = new THREE.Mesh(BEAM_GEO, sharedGlowMat("string", colour, 0.85));
+        m.raycast = () => {};
+        scene.add(m);
+        return m;
+      });
+      for (const z of caught) z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + 1.1 + s.t);
+      kitTangles.push({ knot, caught, strings, pullUntil: game.time + 1.1, until: game.time + 1.1 + s.t, s, tied: false, colour });
+      sfx.hero("freeze");
+      if (!caught.length) toast("NO ZOMBIES IN REACH");
+      break;
+    }
+    case "anchor": {
+      const { at } = aheadOf(s.d);
+      at.y = groundHeightAt(at, 0.6, player.pos.y + 0.6);
+      const anchor = makeAnchor();
+      anchor.position.set(at.x, at.y + 26, at.z);
+      anchor.rotation.y = Math.atan2(at.x - player.pos.x, at.z - player.pos.z) + Math.PI / 2;
+      scene.add(anchor);
+      kitAnchors.push({ mesh: anchor, at, t0: game.time, landedAt: 0, s, colour });
+      sfx.hero("rocket");
+      break;
+    }
+    case "junk":
+      placeMachine(junkTurret(s, colour));
+      break;
   }
 }
 
@@ -8665,6 +8815,827 @@ function closeHole(h, land = true) {
     for (const { z } of enemiesNear(h.at, 6)) z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + h.hold);
   }
   dispose(h.group);
+}
+
+/* ── the twelve originals' moves ──
+ *
+ * The kinds of move the heroes in src/original-heroes.js brought, built the
+ * same way as the ones above — on blasts, beams, rings, the zombies' own
+ * freeze and fall, Tiny Genius's machines — and the E powers only they
+ * carry. A shape or material every use shares is made once and never
+ * disposed; anything made for one use is disposed with it.
+ */
+const WISP_GEO = new THREE.SphereGeometry(0.16, 12, 8);
+const TRAIL_GEO = new THREE.PlaneGeometry(1, 1.5).translate(0, 0.75, 0);
+const SPIKE_GEO = new THREE.OctahedronGeometry(0.4, 0).scale(0.5, 2.6, 0.5).translate(0, 0.6, 0);
+const CANNONBALL_GEO = new THREE.SphereGeometry(0.22, 12, 10);
+const SWARM_BEES = 70;
+const WISP_POWER_REACH = 10; // the Wisp Light E power: "ten paces"
+const sharedMats = new Map();
+/** An additive glow for one use and one colour — every wisp, wall or string of it — kept, never disposed. */
+function sharedGlowMat(use, colour, opacity, side = THREE.FrontSide) {
+  const key = `${use}|${colour}`;
+  if (!sharedMats.has(key)) {
+    sharedMats.set(key, new THREE.MeshBasicMaterial({
+      color: new THREE.Color(colour).multiplyScalar(2.5), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side,
+    }));
+  }
+  return sharedMats.get(key);
+}
+const spikeMat = (colour) => {
+  const key = `spike|${colour}`;
+  if (!sharedMats.has(key)) {
+    sharedMats.set(key, new THREE.MeshStandardMaterial({ color: 0xc8f8ff, emissive: colour, emissiveIntensity: 0.9, roughness: 0.08, metalness: 0.3, flatShading: true }));
+  }
+  return sharedMats.get(key);
+};
+const _w1 = new THREE.Vector3();
+const _w2 = new THREE.Vector3();
+const _w3 = new THREE.Vector3();
+
+/** A pool on the ground: burning what stands in it (lava, with flames), or an icy one freezing it. */
+function kitPool(at, r, dps, t, colour, freeze = false) {
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2), glowMat(colour, 0.35));
+  disc.scale.setScalar(r);
+  disc.position.set(at.x, at.y + 0.06, at.z);
+  disc.raycast = () => {};
+  scene.add(disc);
+  const fire = freeze ? null : fx.addFire(new THREE.Vector3(at.x, at.y + 0.05, at.z), Math.min(1.2, r * 0.35));
+  kitZones.push({ mesh: disc, at, r, dps, until: game.time + t, tickAt: 0, freeze, fire });
+}
+
+/** The nearest live enemy to `pos` out of `list` (an array of zombies), or -1. No allocation. */
+function nearestOf(list, pos) {
+  let best = -1;
+  let bd = Infinity;
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i].group.position;
+    const d = Math.hypot(p.x - pos.x, p.z - pos.z);
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  }
+  return { i: best, d: bd };
+}
+
+/** A bolt from one point to another, bent once in the middle, the way lightning is. */
+function zigBolt(from, to, colour) {
+  const mid = _w3.copy(from).lerp(to, 0.5);
+  mid.x += (Math.random() - 0.5) * 0.9;
+  mid.y += (Math.random() - 0.5) * 0.9;
+  mid.z += (Math.random() - 0.5) * 0.9;
+  const m = mid.clone();
+  beam(from, m, colour, 0.07);
+  beam(m, to, colour, 0.07);
+}
+
+/*
+ * Thunder Chain: from you to the nearest, then on from each to the one
+ * nearest IT, so it really does leap through a crowd. A gap too wide for a
+ * spark to jump, and it arcs out of you again to the next nearest instead.
+ */
+function chainLightning(here, s, colour) {
+  const left = enemiesNear(here, 40).map((e) => e.z);
+  const order = [];
+  let at = here;
+  while (left.length && order.length < s.n) {
+    let pick = nearestOf(left, at);
+    let fromYou = !order.length;
+    if (!fromYou && pick.d > s.jump) {
+      pick = nearestOf(left, here);
+      fromYou = true;
+    }
+    const z = left.splice(pick.i, 1)[0];
+    order.push({ z, fromYou });
+    at = z.group.position;
+  }
+  if (!order.length) toast("NO ZOMBIES IN REACH");
+  order.forEach(({ z, fromYou }, i) => {
+    kitQueue.push({
+      at: game.time + i * 0.06,
+      run: () => {
+        const prev = i > 0 ? order[i - 1].z : null;
+        const from = fromYou || !prev ? chestAt() : new THREE.Vector3(prev.group.position.x, (prev.y ?? 0) + 1.2, prev.group.position.z);
+        const to = new THREE.Vector3(z.group.position.x, (z.y ?? 0) + 1.2, z.group.position.z);
+        zigBolt(from, to, colour);
+        if (!(z.dying > 0) && !z.friend) kitHit(z, s.m);
+        if (i % 3 === 0) sfx.hero("zap");
+      },
+    });
+  });
+}
+
+/* Big Freeze Pot: a steel pot of frozen soup, its parts shared by every throw */
+let potParts = null;
+function makePot() {
+  potParts ??= {
+    body: new THREE.CylinderGeometry(0.42, 0.34, 0.5, 18),
+    rim: new THREE.TorusGeometry(0.42, 0.045, 6, 24).rotateX(Math.PI / 2),
+    handle: new THREE.TorusGeometry(0.1, 0.03, 6, 12),
+    soup: new THREE.CircleGeometry(0.4, 18).rotateX(-Math.PI / 2),
+    steel: new THREE.MeshStandardMaterial({ color: 0x5a6a7a, roughness: 0.35, metalness: 0.8 }),
+    frost: new THREE.MeshStandardMaterial({ color: 0xd8f6ff, emissive: 0x7fdcff, emissiveIntensity: 0.9, roughness: 0.2 }),
+  };
+  const P = potParts;
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(P.body, P.steel));
+  const rim = new THREE.Mesh(P.rim, P.frost);
+  rim.position.y = 0.25;
+  g.add(rim);
+  for (const x of [-1, 1]) {
+    const h = new THREE.Mesh(P.handle, P.steel);
+    h.position.set(0.46 * x, 0.12, 0);
+    g.add(h);
+  }
+  const soup = new THREE.Mesh(P.soup, P.frost);
+  soup.position.y = 0.2;
+  g.add(soup);
+  g.traverse((o) => (o.raycast = () => {}));
+  return g;
+}
+
+/** The pot lands: everything it splashes is hurt and frozen, and the icy slick it leaves freezes whatever walks in. */
+function splashPot(L) {
+  const { s, colour } = L;
+  const at = L.to;
+  for (const { z } of enemiesNear(at, s.r)) {
+    kitHit(z, s.m);
+    z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + s.t);
+  }
+  fx.explosion(new THREE.Vector3(at.x, at.y + 0.6, at.z), 3.5, 0xd8f6ff);
+  kitRing(at, s.r, colour, 0.9);
+  kitPool(at, s.r * 0.6, 0, s.t, 0xbfefff, true);
+  sfx.hero("freeze");
+  sfx.explosion(at);
+}
+
+/* Stop the Clock: a clock face on the ground, as wide as the move reaches, its hands running backwards */
+function makeDial(r, colour) {
+  const g = new THREE.Group();
+  const mat = glowMat(colour, 0.7);
+  g.add(new THREE.Mesh(new THREE.RingGeometry(r - 0.3, r, 72).rotateX(-Math.PI / 2), mat));
+  const ticks = [];
+  for (let i = 0; i < 12; i++) {
+    const long = i % 3 === 0;
+    ticks.push(
+      new THREE.PlaneGeometry(long ? 0.35 : 0.2, long ? 1.6 : 0.9)
+        .rotateX(-Math.PI / 2)
+        .translate(0, 0, -(r - 0.3 - (long ? 0.8 : 0.45)))
+        .rotateY((i / 12) * Math.PI * 2),
+    );
+  }
+  g.add(new THREE.Mesh(mergeGeometries(ticks), mat));
+  for (const t of ticks) t.dispose();
+  const hand = (len, w) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len).translate(0, len / 2, 0).rotateX(-Math.PI / 2), mat);
+    g.add(m);
+    return m;
+  };
+  const big = hand(r * 0.85, 0.32);
+  const small = hand(r * 0.55, 0.45);
+  g.add(new THREE.Mesh(new THREE.CircleGeometry(0.5, 20).rotateX(-Math.PI / 2), mat));
+  g.traverse((o) => (o.raycast = () => {}));
+  return { group: g, big, small, mat };
+}
+
+/** Time starts again: everything the clock stopped, and anything else inside it, takes the blow at once. */
+function clockStrikes(c) {
+  const hit = new Set();
+  for (const z of c.caught) if (!(z.dying > 0) && !z.friend && zombies.includes(z)) hit.add(z);
+  for (const { z } of enemiesNear(c.at, c.s.r)) hit.add(z);
+  for (const z of hit) {
+    kitHit(z, c.s.m);
+    spatter(z.group.position, new THREE.Vector3(0, 1, 0), 6);
+  }
+  fx.explosion(new THREE.Vector3(c.at.x, c.at.y + 1, c.at.z), 4, c.colour);
+  kitRing(c.at, c.s.r, c.colour, 0.8);
+  sfx.explosion(c.at);
+}
+
+/** The ghost light finds the nearest zombie no other light is already after — or, failing that, the nearest. */
+function wispTarget(w) {
+  let free = null;
+  let fd = 45;
+  let any = null;
+  let ad = 45;
+  for (const z of zombies) {
+    if (z.friend || z.dying > 0 || z.rising > 0) continue;
+    const d = z.group.position.distanceTo(w.mesh.position);
+    if (d < ad) {
+      ad = d;
+      any = z;
+    }
+    if (d >= fd) continue;
+    let taken = false;
+    for (const o of kitWisps) if (o !== w && o.target === z) taken = true;
+    if (!taken) {
+      fd = d;
+      free = z;
+    }
+  }
+  return free ?? any;
+}
+
+/* Bee Swarm: a cloud of bees, each one a point buzzing round the middle of it */
+function makeSwarm() {
+  const geo = new THREE.BufferGeometry();
+  const col = new Float32Array(SWARM_BEES * 3);
+  for (let i = 0; i < SWARM_BEES; i++) {
+    const dark = i % 3 === 0;
+    col[i * 3] = dark ? 0.35 : 1;
+    col[i * 3 + 1] = dark ? 0.22 : 0.78;
+    col[i * 3 + 2] = dark ? 0.02 : 0.12;
+  }
+  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(SWARM_BEES * 3), 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  const cloud = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.13, vertexColors: true, color: new THREE.Color(1.6, 1.6, 1.6), sizeAttenuation: true, fog: false }));
+  cloud.frustumCulled = false; // the points move every frame: the box worked out when it was made is wrong a moment later
+  cloud.raycast = () => {};
+  return cloud;
+}
+
+/* Sandstorm: a funnel of three cones of blowing sand, streaked so it can be seen to turn */
+let windTex = null;
+function windTexture() {
+  if (windTex) return windTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d");
+  for (let i = 0; i < 10; i++) {
+    x.strokeStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.6})`;
+    x.lineWidth = 2 + Math.random() * 5;
+    const y0 = Math.random() * 64;
+    for (const off of [0, -64]) {
+      x.beginPath();
+      x.moveTo(0, y0 + off);
+      x.lineTo(64, y0 + off + 20);
+      x.stroke();
+    }
+  }
+  windTex = new THREE.CanvasTexture(c);
+  windTex.wrapS = windTex.wrapT = THREE.RepeatWrapping;
+  windTex.repeat.set(3, 1);
+  return windTex;
+}
+function makeFunnel(colour) {
+  const g = new THREE.Group();
+  for (const [rb, rt, h, y, o] of [[0.5, 1.3, 1.6, 0.8, 0.55], [1.3, 2.3, 2.0, 2.6, 0.42], [2.3, 3.4, 2.2, 4.7, 0.3]]) {
+    const m = new THREE.Mesh(
+      new THREE.CylinderGeometry(rt, rb, h, 22, 1, true),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(1.4), map: windTexture(), transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }),
+    );
+    m.position.y = y;
+    g.add(m);
+  }
+  g.traverse((o) => (o.raycast = () => {}));
+  return g;
+}
+
+/** Crystal Spikes: one spike up out of the ground, and whatever stands on it thrown up. */
+function raiseSpike(x, z, y0, m, colour) {
+  const at = new THREE.Vector3(x, y0, z);
+  at.y = groundHeightAt(at, 0.3, y0 + 0.6);
+  const spike = new THREE.Mesh(SPIKE_GEO, spikeMat(colour));
+  spike.position.copy(at);
+  spike.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * Math.PI, (Math.random() - 0.5) * 0.4);
+  spike.scale.set(1, 0.01, 1);
+  spike.castShadow = true;
+  spike.raycast = () => {};
+  scene.add(spike);
+  kitSpikes.push({ mesh: spike, t: 0 });
+  for (const { z: zb } of enemiesNear(at, 1.9)) {
+    kitHit(zb, m);
+    zb.vy = 9;
+    zb.grounded = false;
+    zb.frozenUntil = Math.max(zb.frozenUntil ?? 0, game.time + 1.4);
+  }
+  fx.dirt(at, 4);
+}
+
+/* Anchor Drop: a great iron anchor on a chain out of the sky, its parts shared by every drop */
+let anchorParts = null;
+function makeAnchor() {
+  anchorParts ??= {
+    iron: new THREE.MeshStandardMaterial({ color: 0x2c3036, roughness: 0.45, metalness: 0.85 }),
+    trim: new THREE.MeshStandardMaterial({ color: 0xd8b040, roughness: 0.3, metalness: 0.9, emissive: 0x6a4a10, emissiveIntensity: 0.5 }),
+    shank: new THREE.CylinderGeometry(0.17, 0.17, 3.4, 12),
+    ring: new THREE.TorusGeometry(0.38, 0.09, 8, 20),
+    crown: new THREE.TorusGeometry(1.05, 0.16, 8, 24, Math.PI).rotateZ(Math.PI),
+    fluke: new THREE.ConeGeometry(0.3, 0.6, 4),
+    stock: new THREE.CylinderGeometry(0.1, 0.1, 1.9, 10).rotateX(Math.PI / 2),
+    ball: new THREE.SphereGeometry(0.15, 10, 8),
+    chain: new THREE.CylinderGeometry(0.06, 0.06, 24, 6),
+  };
+  const A = anchorParts;
+  const g = new THREE.Group();
+  const part = (geo, mat, x, y, z, rz = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.z = rz;
+    m.castShadow = true;
+    m.raycast = () => {};
+    g.add(m);
+  };
+  part(A.shank, A.iron, 0, 2.0, 0);
+  part(A.ring, A.trim, 0, 3.95, 0);
+  part(A.crown, A.iron, 0, 1.2, 0);
+  part(A.fluke, A.trim, 1.05, 1.35, 0, -0.5);
+  part(A.fluke, A.trim, -1.05, 1.35, 0, 0.5);
+  part(A.stock, A.iron, 0, 3.35, 0);
+  part(A.ball, A.trim, 0, 3.35, 0.95);
+  part(A.ball, A.trim, 0, 3.35, -0.95);
+  part(A.chain, A.iron, 0, 16.3, 0);
+  return g;
+}
+
+/** It lands: everything in reach is crushed and stunned, and thrown off its feet. */
+function anchorLands(A) {
+  for (const { z } of enemiesNear(A.at, A.s.r)) {
+    kitHit(z, A.s.m);
+    z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + A.s.t);
+    z.vy = 5;
+    z.grounded = false;
+  }
+  fx.explosion(new THREE.Vector3(A.at.x, A.at.y + 0.8, A.at.z), 4.5, A.colour);
+  fx.dirt(A.at, 18);
+  kitRing(A.at, A.s.r, A.colour, 0.9);
+  sfx.explosion(A.at);
+}
+
+/*
+ * Junk Turret: Tiny Genius's machine idea out of a scrapyard — an oil drum,
+ * a tyre, a hubcap and three odd pipes for barrels — firing a stream of
+ * rounds at the nearest zombie it can see. Not one of his five: it is only
+ * ever set down by this move, and builds and folds away like the others.
+ */
+const _junkTo = new THREE.Vector3();
+const _junkFrom = new THREE.Vector3();
+const _junkDir = new THREE.Vector3();
+function junkTurret(s, colour) {
+  return {
+    id: "junk",
+    name: "Junk Turret",
+    colour,
+    life: s.t,
+    build(g, m) {
+      const rust = new THREE.MeshStandardMaterial({ color: 0x8a4a22, roughness: 0.85, metalness: 0.35 });
+      mPart(g, new THREE.CylinderGeometry(0.28, 0.28, 0.55, 14), rust, 0, 0.6, 0);
+      mPart(g, new THREE.TorusGeometry(0.3, 0.07, 8, 18).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.95 }), 0, 0.42, 0);
+      const head = new THREE.Group();
+      head.position.y = 1.0;
+      const steel = mMetal();
+      const dark = mDark();
+      mPart(head, new THREE.BoxGeometry(0.36, 0.24, 0.34), steel, 0, 0, 0);
+      m.muzzles = [];
+      for (const [x, y, r, len] of [[-0.09, 0.04, 0.045, 0.55], [0.08, 0.05, 0.035, 0.45], [0, -0.07, 0.04, 0.5]]) {
+        mPart(head, new THREE.CylinderGeometry(r, r, len, 8).rotateX(Math.PI / 2), dark, x, y, 0.17 + len / 2);
+        m.muzzles.push(new THREE.Vector3(x, y, 0.17 + len));
+      }
+      mPart(head, new THREE.CylinderGeometry(0.2, 0.2, 0.03, 16).rotateX(Math.PI / 2), steel, 0, 0.02, 0.2);
+      mPart(head, new THREE.SphereGeometry(0.05, 10, 8), mGlow(colour, 2.6), 0.13, 0.13, 0.12);
+      mPart(head, new THREE.CylinderGeometry(0.008, 0.008, 0.35, 5), dark, -0.14, 0.28, -0.08);
+      g.add(head);
+      m.head = head;
+      m.cd = 0.35;
+      m.shot = 0;
+    },
+    update(m, dt) {
+      m.cd -= dt;
+      if (m.cd > 0) return;
+      const at = m.group.position;
+      for (const { z, d } of enemiesNear(at, 32)) {
+        _junkTo.set(z.group.position.x, (z.y ?? 0) + 1.1, z.group.position.z);
+        // the head turns on the drum, so the drum's own turn comes off
+        m.head.rotation.y = Math.atan2(_junkTo.x - at.x, _junkTo.z - at.z) - m.group.rotation.y;
+        m.head.updateMatrixWorld(true);
+        const from = m.head.localToWorld(_junkFrom.copy(m.muzzles[m.shot % 3]));
+        _junkDir.copy(_junkTo).sub(from);
+        const len = _junkDir.length();
+        _junkDir.divideScalar(len || 1);
+        raycaster.set(from, _junkDir);
+        raycaster.far = len;
+        const blocked = raycaster.intersectObjects(blockers, false).length > 0;
+        raycaster.far = 180;
+        if (blocked && d > 2) continue;
+        fx.tracer(from, _junkTo, 0xffd080);
+        fx.muzzle(from, _junkDir, 0.6);
+        spatter(_junkTo, _junkDir, 2);
+        hurtQuietly(z, plainHp() * s.m);
+        if (m.shot % 2 === 0) sfx.shotAt(from, "rifle", 0.3);
+        m.shot++;
+        m.cd = 1 / s.rate;
+        return;
+      }
+      m.cd = 0.2; // nothing in sight: look again shortly
+    },
+  };
+}
+
+/* ── the four E powers only the originals carry (skins.js EFFECTS) ── */
+
+/** Gust: a rush of wind carries you forward, and everything in front of you is blown back off its feet. */
+function heroGust(amount) {
+  camera.getWorldDirection(camDir);
+  const flat = Math.hypot(camDir.x, camDir.z) || 1;
+  hero.gustDir.set(camDir.x / flat, 0, camDir.z / flat);
+  hero.gustUntil = game.time + 0.3;
+  const range = 16;
+  for (const z of [...zombies]) {
+    if (z.dying > 0 || z.friend || z.rising > 0) continue;
+    const dx = z.group.position.x - player.pos.x;
+    const dz = z.group.position.z - player.pos.z;
+    const d = Math.max(0.4, Math.hypot(dx, dz));
+    if (d > range) continue;
+    // in front of you, or right up against you
+    if ((dx * hero.gustDir.x + dz * hero.gustDir.z) / d < 0.35 && d > 2.5) continue;
+    // through hitTaken, so a boss loses no more than its share to it (src/enemies.js)
+    z.hp -= hitTaken(z, amount * (1 - d / (range * 2)), null, null, false);
+    z.flash = 1;
+    z.group.position.x += hero.gustDir.x * 7 + (dx / d) * 2;
+    z.group.position.z += hero.gustDir.z * 7 + (dz / d) * 2;
+    z.vy = 6;
+    z.grounded = false;
+    z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + 1);
+    spatter(z.group.position, new THREE.Vector3(0, 1, 0), 6);
+    if (z.hp <= 0) killZombie(z);
+  }
+  // streaks of wind, and a ring where you were
+  const chest = chestAt();
+  for (let i = 0; i < 6; i++) {
+    const from = chest.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.4));
+    beam(from, from.clone().addScaledVector(hero.gustDir, 9 + Math.random() * 4), 0xe8f6ff, 0.05);
+  }
+  kitRing(feetAt(), 4, 0xe8f6ff, 0.5);
+  sfx.hero("rocket");
+}
+
+/** Puppet: the biggest zombie near you — never a wave's boss, which will not be turned — fights for you, on strings, until they snap. */
+function heroPuppet(dur) {
+  let best = null;
+  for (const { z } of enemiesNear(player.pos, 35)) if (!z.waveBoss && (!best || z.maxHp > best.maxHp)) best = z;
+  if (!best) {
+    toast("NO ZOMBIES IN REACH");
+    return;
+  }
+  makeFriend(best);
+  const strings = [];
+  for (let i = 0; i < 3; i++) {
+    const m = new THREE.Mesh(BEAM_GEO, sharedGlowMat("string", skinById(wallet.equipped).accent ?? 0xffffff, 0.85));
+    m.raycast = () => {};
+    scene.add(m);
+    strings.push(m);
+  }
+  kitPuppets.push({ z: best, until: game.time + dur, strings });
+  toast("THE BIGGEST ZOMBIE NEAR YOU IS YOUR PUPPET");
+}
+
+/** Broadside: seven cannonballs in a fan ahead of you, each bursting where it lands. */
+function heroBroadside(amount) {
+  camera.getWorldDirection(camDir);
+  const yaw = Math.atan2(camDir.x, camDir.z);
+  for (let i = 0; i < 7; i++) {
+    const a = yaw + (i - 3) * 0.12;
+    const dir = new THREE.Vector3(Math.sin(a), camDir.y * 0.5 + 0.04, Math.cos(a)).normalize();
+    const mesh = new THREE.Mesh(CANNONBALL_GEO, new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.4, metalness: 0.8, emissive: 0xff7a1a, emissiveIntensity: 0.5 }));
+    mesh.position.copy(camera.position).addScaledVector(dir, 1);
+    mesh.position.y -= 0.25;
+    mesh.raycast = () => {};
+    scene.add(mesh);
+    projectiles.push({ mesh, vel: dir.multiplyScalar(36), gravity: 3, radius: 4.5, damage: amount, oneShotUntil: 0, colour: 0xffa040, life: 0.95, power: true });
+  }
+  camera.getWorldDirection(camDir);
+  fx.muzzle(camera.position.clone().addScaledVector(camDir, 1.2), camDir, 2.2);
+  sfx.explosion(player.pos);
+}
+
+/** The edge of the Wisp Light, on the ground round you while it lasts. */
+function showWispRing(on) {
+  if (!wispRing && on) {
+    wispRing = new THREE.Mesh(new THREE.RingGeometry(WISP_POWER_REACH - 0.15, WISP_POWER_REACH, 64).rotateX(-Math.PI / 2), glowMat(0xffffff, 0.4));
+    wispRing.raycast = () => {};
+    scene.add(wispRing);
+  }
+  if (!wispRing) return;
+  wispRing.visible = on;
+  if (!on) return;
+  wispRing.material.color.set(skinById(wallet.equipped).accent ?? 0x7dff9a);
+  wispRing.material.opacity = 0.3 + 0.12 * Math.sin(game.time * 3);
+  wispRing.position.set(player.pos.x, player.pos.y + 0.07, player.pos.z);
+}
+
+/** Every frame: the originals' moves in the world, and their E powers that last. */
+function updateOriginals(dt) {
+  // Gust: carried along by it for a moment, never through a wall — in short
+  // steps, each pushed back out, because a slow frame is over a metre of it
+  // and a house wall is 0.6 m thick
+  if (game.time < hero.gustUntil && player.alive) {
+    for (let left = 30 * dt; left > 0; left -= 0.3) {
+      player.pos.addScaledVector(hero.gustDir, Math.min(0.3, left));
+      pushOut(player.pos, PLAYER_R, player.pos.y);
+    }
+  }
+  // Wisp Light: everything close slows to half speed and burns
+  const wisping = powerActive("wisp");
+  if (wisping && game.time >= wispPowerAt) {
+    wispPowerAt = game.time + 0.25;
+    for (const { z } of enemiesNear(player.pos, WISP_POWER_REACH)) {
+      z.slowUntil = Math.max(z.slowUntil ?? 0, game.time + 0.5);
+      hurtQuietly(z, powerAmount("wisp") * 0.25);
+    }
+  }
+  showWispRing(wisping);
+
+  // Puppet: strings up into the sky while it lasts; when they snap it falls
+  for (let i = kitPuppets.length - 1; i >= 0; i--) {
+    const p = kitPuppets[i];
+    const gone = !zombies.includes(p.z) || p.z.dying > 0 || !p.z.friend;
+    if (!gone && game.time >= p.until) {
+      p.z.dying = 0.001;
+      p.z.attackT = -1;
+      toast("YOUR PUPPET'S STRINGS SNAPPED");
+    }
+    if (gone || game.time >= p.until) {
+      for (const m of p.strings) scene.remove(m);
+      kitPuppets.splice(i, 1);
+      continue;
+    }
+    const g = p.z.group.position;
+    const top = (p.z.y ?? 0) + 1.6;
+    for (let k = 0; k < p.strings.length; k++) {
+      const m = p.strings[k];
+      _w1.set(g.x + (k - 1) * 0.22, top - (k === 1 ? 0 : 0.25), g.z);
+      _w2.set(g.x + (k - 1) * 0.5, top + 7, g.z);
+      m.position.copy(_w1).lerp(_w2, 0.5);
+      m.scale.set(0.025, 0.025, _w1.distanceTo(_w2));
+      m.lookAt(_w2);
+    }
+  }
+
+  // pots in the air, and the splash
+  for (let i = kitLobs.length - 1; i >= 0; i--) {
+    const L = kitLobs[i];
+    const k = Math.min(1, (game.time - L.t0) / L.dur);
+    L.mesh.position.lerpVectors(L.from, L.to, k);
+    L.mesh.position.y += Math.sin(k * Math.PI) * 3.2;
+    L.mesh.rotation.set(k * 7, 0, k * 3);
+    if (k >= 1) {
+      splashPot(L);
+      scene.remove(L.mesh);
+      kitLobs.splice(i, 1);
+    }
+  }
+
+  // stopped clocks: the hands run backwards until time starts again, all at once
+  for (let i = kitClocks.length - 1; i >= 0; i--) {
+    const c = kitClocks[i];
+    const t = game.time - c.t0;
+    c.big.rotation.y = t * 6;
+    c.small.rotation.y = t * 0.8;
+    c.mat.opacity = 0.55 + 0.2 * Math.sin(t * 8);
+    if (game.time >= c.until) {
+      clockStrikes(c);
+      dispose(c.group);
+      kitClocks.splice(i, 1);
+    }
+  }
+
+  // ghost lights, hunting
+  for (let i = kitWisps.length - 1; i >= 0; i--) {
+    const w = kitWisps[i];
+    w.life -= dt;
+    let t = w.target;
+    if (t && (t.dying > 0 || t.friend || !zombies.includes(t))) t = w.target = null;
+    if (!t && game.time >= w.lookAt) {
+      w.lookAt = game.time + 0.2;
+      t = w.target = wispTarget(w);
+    }
+    if (t) {
+      _w1.set(t.group.position.x, (t.y ?? 0) + 1.2, t.group.position.z).sub(w.mesh.position);
+      const d = _w1.length();
+      if (d < 0.9) {
+        kitHit(t, w.m);
+        fx.explosion(_w2.copy(w.mesh.position), 0.9, w.colour);
+        w.target = null;
+        if (--w.hits <= 0) w.life = 0;
+      } else w.vel.lerp(_w1.multiplyScalar(15 / d), 1 - Math.exp(-dt * 3.5));
+    } else {
+      // nothing to hunt: drift up and fade sooner
+      w.vel.multiplyScalar(1 - Math.min(1, dt * 2));
+      w.vel.y += 2 * dt;
+      w.life -= dt;
+    }
+    w.mesh.position.addScaledVector(w.vel, dt);
+    // a little wobble, so they read as lights and not as bullets
+    w.mesh.position.x += Math.sin(game.time * 9 + w.ph) * dt * 1.5;
+    w.mesh.position.y += Math.cos(game.time * 7 + w.ph) * dt * 1.5;
+    w.mesh.scale.setScalar(Math.max(0.05, Math.min(1, w.life / 0.4)) * (0.85 + 0.15 * Math.sin(game.time * 20 + w.ph)));
+    if (w.life <= 0) {
+      scene.remove(w.mesh);
+      kitWisps.splice(i, 1);
+    }
+  }
+
+  // a wall of light, laid behind you as you go
+  if (kitOn("trail") && kitTrailFrom && player.alive) {
+    const dx = player.pos.x - kitTrailFrom.x;
+    const dz = player.pos.z - kitTrailFrom.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.9) {
+      const s = kitVal("trail");
+      const m = new THREE.Mesh(TRAIL_GEO, sharedGlowMat("trail", kitTrailColour, 0.6, THREE.DoubleSide));
+      m.position.set((player.pos.x + kitTrailFrom.x) / 2, Math.min(player.pos.y, kitTrailFrom.y), (player.pos.z + kitTrailFrom.z) / 2);
+      m.rotation.y = Math.atan2(-dz, dx);
+      m.scale.x = len + 0.05;
+      m.raycast = () => {};
+      scene.add(m);
+      kitTrail.push({ mesh: m, ax: kitTrailFrom.x, az: kitTrailFrom.z, bx: player.pos.x, bz: player.pos.z, y: m.position.y, until: game.time + s.life, dps: s.dps });
+      if (kitTrail.length > 90) scene.remove(kitTrail.shift().mesh);
+      kitTrailFrom.copy(player.pos);
+    }
+  } else kitTrailFrom = null;
+  for (let i = kitTrail.length - 1; i >= 0; i--) {
+    const w = kitTrail[i];
+    const left = w.until - game.time;
+    w.mesh.scale.y = Math.max(0.01, Math.min(1, left / 0.5));
+    if (left <= 0) {
+      scene.remove(w.mesh);
+      kitTrail.splice(i, 1);
+    }
+  }
+  if (kitTrail.length && game.time >= kitTrailAt) {
+    kitTrailAt = game.time + 0.2;
+    for (const z of zombies) {
+      if (z.friend || z.dying > 0 || z.rising > 0) continue;
+      const px = z.group.position.x;
+      const pz = z.group.position.z;
+      for (const w of kitTrail) {
+        if (Math.abs((z.y ?? 0) - w.y) > 2) continue;
+        // how far from this piece of wall, along the ground
+        const ex = w.bx - w.ax;
+        const ez = w.bz - w.az;
+        const k = Math.max(0, Math.min(1, ((px - w.ax) * ex + (pz - w.az) * ez) / (ex * ex + ez * ez || 1)));
+        if (Math.hypot(w.ax + ex * k - px, w.az + ez * k - pz) > 0.9) continue;
+        hurtQuietly(z, w.dps * 0.2);
+        break;
+      }
+    }
+  }
+
+  // bees: the cloud chases the nearest zombie and stings everything in it, then comes home
+  for (let i = kitSwarms.length - 1; i >= 0; i--) {
+    const S = kitSwarms[i];
+    const ending = game.time >= S.until;
+    if (!ending && game.time >= S.lookAt) {
+      S.lookAt = game.time + 0.3;
+      const near = enemiesNear(S.at, 45);
+      S.target = near.length ? near[0].z : null;
+    }
+    const t = !ending && S.target && !(S.target.dying > 0) ? S.target : null;
+    _w1.set(t ? t.group.position.x : player.pos.x, t ? (t.y ?? 0) + 1.2 : player.pos.y + 1.6, t ? t.group.position.z : player.pos.z).sub(S.at);
+    const d = _w1.length();
+    if (d > 0.05) S.at.addScaledVector(_w1, Math.min(1, (10 * dt) / d));
+    const pos = S.cloud.geometry.attributes.position.array;
+    const r = S.s.r;
+    for (let b = 0; b < SWARM_BEES; b++) {
+      const ph = S.seed + b * 2.399;
+      const rr = r * (0.2 + 0.8 * ((b * 0.618) % 1));
+      pos[b * 3] = S.at.x + Math.sin(game.time * (3 + (b % 5)) + ph) * rr;
+      pos[b * 3 + 1] = S.at.y + Math.sin(game.time * (5 + (b % 3)) + ph * 1.7) * rr * 0.45;
+      pos[b * 3 + 2] = S.at.z + Math.cos(game.time * (3.5 + (b % 4)) + ph) * rr;
+    }
+    S.cloud.geometry.attributes.position.needsUpdate = true;
+    if (!ending && game.time >= S.tickAt) {
+      S.tickAt = game.time + 0.25;
+      for (const { z } of enemiesNear(S.at, r)) hurtQuietly(z, S.s.dps * 0.25);
+    }
+    if ((ending && d < 1.5) || game.time > S.until + 4) {
+      scene.remove(S.cloud);
+      S.cloud.geometry.dispose();
+      S.cloud.material.dispose();
+      kitSwarms.splice(i, 1);
+    }
+  }
+
+  // whirlwinds: everything in reach dragged round and in, and what reaches the eye ground down
+  for (let i = kitWinds.length - 1; i >= 0; i--) {
+    const W = kitWinds[i];
+    const parts = W.mesh.children;
+    for (let k = 0; k < parts.length; k++) parts[k].rotation.y += dt * (7 - k * 2);
+    W.mesh.rotation.z = Math.sin(game.time * 2.3) * 0.06;
+    for (const z of zombies) {
+      if (z.friend || z.dying > 0 || z.rising > 0) continue;
+      const dx = W.at.x - z.group.position.x;
+      const dz = W.at.z - z.group.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d > W.s.r || d < 0.7 || Math.abs((z.y ?? 0) - W.at.y) > 6) continue;
+      const step = Math.min(d - 0.6, 8 * dt);
+      z.group.position.x += (dx / d) * step - (dz / d) * 3 * dt;
+      z.group.position.z += (dz / d) * step + (dx / d) * 3 * dt;
+    }
+    if (game.time >= W.tickAt) {
+      W.tickAt = game.time + 0.25;
+      for (const { z } of enemiesNear(W.at, 3.5)) hurtQuietly(z, W.s.dps * 0.25);
+      fx.dirt(W.at, 3);
+    }
+    if (game.time >= W.until) {
+      for (const { z } of enemiesNear(W.at, 4)) kitHit(z, 4);
+      fx.explosion(new THREE.Vector3(W.at.x, W.at.y + 1.5, W.at.z), 3, W.colour);
+      dispose(W.mesh);
+      kitWinds.splice(i, 1);
+    }
+  }
+
+  // crystal spikes: up in a flash, a moment standing, and down again
+  for (let i = kitSpikes.length - 1; i >= 0; i--) {
+    const sp = kitSpikes[i];
+    sp.t += dt;
+    sp.mesh.scale.y = Math.max(0.01, sp.t < 0.12 ? sp.t / 0.12 : sp.t < 1.3 ? 1 : 1 - (sp.t - 1.3) / 0.4);
+    if (sp.t >= 1.7) {
+      scene.remove(sp.mesh);
+      kitSpikes.splice(i, 1);
+    }
+  }
+
+  // tangles: dragged into one knot on your strings, then held there
+  for (let i = kitTangles.length - 1; i >= 0; i--) {
+    const T = kitTangles[i];
+    _w1.set(player.pos.x, player.pos.y + 1.3 * heroHeight(), player.pos.z);
+    const pulling = game.time < T.pullUntil;
+    for (let k = 0; k < T.caught.length; k++) {
+      const z = T.caught[k];
+      const m = T.strings[k];
+      if (z.dying > 0 || z.friend || !zombies.includes(z)) {
+        m.visible = false;
+        continue;
+      }
+      if (pulling) {
+        const dx = T.knot.x - z.group.position.x;
+        const dz = T.knot.z - z.group.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.8) {
+          const step = Math.min(d - 0.7, 14 * dt);
+          z.group.position.x += (dx / d) * step;
+          z.group.position.z += (dz / d) * step;
+        }
+      }
+      _w2.set(z.group.position.x, (z.y ?? 0) + 1.3, z.group.position.z);
+      m.position.copy(_w1).lerp(_w2, 0.5);
+      m.scale.set(0.03, 0.03, Math.max(0.1, _w1.distanceTo(_w2)));
+      m.lookAt(_w2);
+    }
+    if (!pulling && !T.tied) {
+      T.tied = true;
+      for (const z of T.caught) if (!(z.dying > 0) && !z.friend && zombies.includes(z)) kitHit(z, T.s.m);
+      fx.explosion(new THREE.Vector3(T.knot.x, T.knot.y + 1.1, T.knot.z), 2.5, T.colour);
+      sfx.explosion(T.knot);
+    }
+    if (game.time >= T.until) {
+      for (const m of T.strings) scene.remove(m);
+      kitTangles.splice(i, 1);
+    }
+  }
+
+  // anchors: down out of the sky, into the ground, and hauled back up
+  for (let i = kitAnchors.length - 1; i >= 0; i--) {
+    const A = kitAnchors[i];
+    if (!A.landedAt) {
+      const k = Math.min(1, (game.time - A.t0) / 0.6);
+      A.mesh.position.y = A.at.y + 26 * (1 - k * k) - 0.6 * k;
+      if (k >= 1) {
+        A.landedAt = game.time;
+        anchorLands(A);
+      }
+    } else {
+      const since = game.time - A.landedAt;
+      if (since > 1.4) A.mesh.position.y = A.at.y - 0.6 + (since - 1.4) ** 2 * 14;
+      if (since > 2.8) {
+        scene.remove(A.mesh);
+        kitAnchors.splice(i, 1);
+      }
+    }
+  }
+}
+
+/** Everything the originals' moves left in the world, gone. */
+function clearOriginals() {
+  for (const L of kitLobs.splice(0)) scene.remove(L.mesh);
+  for (const c of kitClocks.splice(0)) dispose(c.group);
+  for (const w of kitWisps.splice(0)) scene.remove(w.mesh);
+  for (const w of kitTrail.splice(0)) scene.remove(w.mesh);
+  for (const S of kitSwarms.splice(0)) {
+    scene.remove(S.cloud);
+    S.cloud.geometry.dispose();
+    S.cloud.material.dispose();
+  }
+  for (const W of kitWinds.splice(0)) dispose(W.mesh);
+  for (const sp of kitSpikes.splice(0)) scene.remove(sp.mesh);
+  for (const T of kitTangles.splice(0)) for (const m of T.strings) scene.remove(m);
+  for (const A of kitAnchors.splice(0)) scene.remove(A.mesh);
+  for (const p of kitPuppets.splice(0)) for (const m of p.strings) scene.remove(m);
+  kitTrailFrom = null;
+  hero.gustUntil = 0;
+  if (wispRing) wispRing.visible = false;
 }
 
 const _boulderAhead = new THREE.Vector3();
@@ -8756,7 +9727,7 @@ function updateKit(dt) {
     const t = Math.min(1, (game.time - m.start) / 0.75);
     m.mesh.position.lerpVectors(m.from, new THREE.Vector3(m.at.x, m.at.y + 0.3, m.at.z), t * t);
     if (t >= 1) {
-      explode(new THREE.Vector3(m.at.x, m.at.y + 0.5, m.at.z), 3.5, plainHp() * 6, 0, m.colour);
+      explode(new THREE.Vector3(m.at.x, m.at.y + 0.5, m.at.z), 3.5, plainHp() * 6, 0, m.colour, { power: true });
       dispose(m.mesh);
       meteors.splice(i, 1);
     }
@@ -8784,16 +9755,20 @@ function updateKit(dt) {
     }
   }
 
-  // pools: burning whatever stands in them
+  // pools: burning whatever stands in them — or, an icy one, freezing it
   for (let i = kitZones.length - 1; i >= 0; i--) {
     const zn = kitZones[i];
     zn.mesh.material.opacity = 0.25 + 0.12 * Math.sin(game.time * 6 + i);
     if (game.time >= zn.tickAt) {
       zn.tickAt = game.time + 0.25;
-      for (const { z } of enemiesNear(zn.at, zn.r)) hurtQuietly(z, zn.dps * 0.25);
+      for (const { z } of enemiesNear(zn.at, zn.r)) {
+        if (zn.freeze) z.frozenUntil = Math.max(z.frozenUntil ?? 0, game.time + 0.6);
+        else hurtQuietly(z, zn.dps * 0.25);
+      }
     }
     if (game.time >= zn.until) {
       dispose(zn.mesh);
+      zn.fire?.remove();
       kitZones.splice(i, 1);
     }
   }
@@ -8815,7 +9790,7 @@ function updateKit(dt) {
       killZombie(z);
     }
     if (wall || b.left <= 0) {
-      explode(b.mesh.position.clone(), 4, plainHp() * 6, 0, 0xc0a080);
+      explode(b.mesh.position.clone(), 4, plainHp() * 6, 0, 0xc0a080, { power: true });
       dispose(b.mesh);
       kitBoulders.splice(i, 1);
     }
@@ -8833,13 +9808,20 @@ function updateKit(dt) {
       kitFx.splice(i, 1);
     }
   }
+
+  // and what the twelve originals set going
+  updateOriginals(dt);
 }
 
 /** Everything a kit move left in the world, gone: a new game, the lobby. */
 function clearKit() {
   for (const f of kitFx.splice(0)) dispose(f.mesh);
   for (const m of meteors.splice(0)) dispose(m.mesh);
-  for (const zn of kitZones.splice(0)) dispose(zn.mesh);
+  for (const zn of kitZones.splice(0)) {
+    dispose(zn.mesh);
+    zn.fire?.remove();
+  }
+  clearOriginals();
   for (const b of kitBoulders.splice(0)) dispose(b.mesh);
   for (const h of kitHoles.splice(0)) closeHole(h, false);
   kitQueue.length = 0;
@@ -8903,7 +9885,7 @@ function updateHero(dt) {
   // Space Squirrel: back on the ground, and everything round it goes
   if (hero.flying && game.time - hero.flyStart > 0.4 && player.grounded) {
     hero.flying = false;
-    explode(new THREE.Vector3(player.pos.x, player.pos.y + 0.5, player.pos.z), 14, 2500);
+    explode(new THREE.Vector3(player.pos.x, player.pos.y + 0.5, player.pos.z), 14, 2500, 0, null, { power: true });
     banner("CRASH LANDING", 1200);
   }
 }
@@ -9669,7 +10651,7 @@ function updateZombies(dt) {
         hurtPlayer(z.damage, ZOMBIE_TYPES[z.kind]?.label ?? "a zombie");
         // Thorns: whatever reaches you pays for it
         if (powerActive("thorns")) {
-          z.hp -= powerAmount("thorns");
+          z.hp -= hitTaken(z, powerAmount("thorns"), null, null, false);
           z.flash = 1;
           spatter(g.position, new THREE.Vector3(0, 1, 0), 8);
           if (z.hp <= 0) killZombie(z);
@@ -13571,6 +14553,10 @@ if (import.meta.env.DEV) {
     pullMachine,
     // and the eighty-nine built from parts
     applySkin,
+    lobbyGuy, // the turntable on the main screen, so a photo can be taken from any side
+    get playerBody() {
+      return playerBody;
+    },
     kitZ,
     kitStep,
     kitPass,
@@ -13587,6 +14573,8 @@ if (import.meta.env.DEV) {
     kitBoulders,
     kitQueue,
     meteors,
+    // and what the twelve originals set going, so a test can watch each one work
+    originals: { kitLobs, kitClocks, kitWisps, kitTrail, kitSwarms, kitWinds, kitSpikes, kitTangles, kitAnchors, kitPuppets, kitZones, projectiles },
     heroKey,
     hurtPlayer,
     spawnZombie,
